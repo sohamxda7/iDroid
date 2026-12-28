@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 450
+layout(local_size_x = 8) in;
+layout(set = 0, binding = 0) buffer Out { uint v[64]; };
+void main() { v[gl_GlobalInvocationID.x] = gl_GlobalInvocationID.x * 3u + 7u; }

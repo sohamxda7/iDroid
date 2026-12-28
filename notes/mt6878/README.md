@@ -1,0 +1,37 @@
+# iDroid on MediaTek MT6878 (Infinix X6870): ledger
+
+Fork-only working notes; never part of an upstream pull request. Goal: an even 60 fps that holds for a
+long session on this phone, with fixes that help other MediaTek phones.
+
+**Phone:** 4x Cortex-A55 2.0 GHz + 4x Cortex-A78 2.5 GHz, no PAuth, JSCVT, FCMA or RCpc; Mali-G615 MC2, Arm driver
+`v1.r44p1-01eac0` (`0x0b001000`); 8 GB RAM; 1080x2436, up to 120 Hz.
+**Baseline:** upstream's beta APK of `4849c2e9` (0.13.0-92), re-signed with a personal key.
+
+## Rules
+
+- Measure first, one change at a time, both arms in the same APK where a switch allows it.
+- A run on a hot phone, at the wrong refresh rate or without focus is *invalid*, not "no change".
+- A gain counts only outside the spread of the same build run against itself.
+- Whoever writes a change does not judge it. Record dead ends too.
+
+## Hypotheses
+
+| # | Hypothesis | Base | Test | Result | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| 1 | r44p1 faults in `vkCreateComputePipelines` when the chained creation feedback has no stage entry | `4849c2e9` | `probes/compute_feedback.c`, 5 rounds, with and without a cache | count 0: SIGSEGV 10/10. No struct: right 10/10. Count 1: right 10/10 | **Confirmed.** Write the fix |
+| 2 | r44p1 returns wrong pixels for `VK_EXT_shader_tile_image` colour reads, as r49p1 does | `4849c2e9` | `probes/mali_tile_image_repro.c`, one run of 3 cases | Kept objects, no cache: right. Shared cache: wrong. Freed objects, no cache: wrong | **Confirmed.** Extend the driver range |
+| 3 | PAuth traps in Safari's JIT memory cost over 2% of a core | `4849c2e9` | `probes/trapcost.c` gives the floor of one trap | A55: 3.8 us. A78: 1.0 us | Open: needs trap counts from Safari |
+| 4 | First use of a compute shader stalls frames | | After 1 | | Open |
+| 5 | Severe memory pressure kills several services in one pass and fps drops with it | | Baseline, jetsam lines | | Open |
+| 6 | ADPF reports get the frame threads' clock capped | | `uclamp.max` during and after swipes | | Open |
+| 7 | `libcorecrypto` traps cost a noticeable share of CPU | | Trap counts | | Open; ask the maintainer first |
+
+Run 2 checks only the R32F and RGBA16F results; the driver reports `shaderTileImageCoherentReadAccelerated` = 1, so
+iDroid does use these reads here.
+
+## Prior work, to credit
+
+- 1 and 2: `zyqu666/iDroid-vienna` found both on this driver. The reproducer of 2 is from steelbrain/metal2vulkan
+  issue #105 (GPL-3.0-or-later), unchanged; #150 there disables these reads on every Arm driver.
+- 3, 4, 5: `Fiki-io/iDroid-MT6878` (GPL-3.0), the same chip.
+- Reports of 1's crash: #5124 (MT6878), #5084, #4616 and #4630 (MT6897).
