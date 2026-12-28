@@ -18,8 +18,8 @@ long session on this phone, with fixes that help other MediaTek phones.
 
 | # | Hypothesis | Base | Test | Result | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| 1 | r44p1 faults in `vkCreateComputePipelines` when the chained creation feedback has no stage entry | `4849c2e9` | `probes/compute_feedback.c`, 5 rounds, with and without a cache | count 0: SIGSEGV 10/10. No struct: right 10/10. Count 1: right 10/10 | **Confirmed.** Write the fix |
-| 2 | r44p1 returns wrong pixels for `VK_EXT_shader_tile_image` colour reads, as r49p1 does | `4849c2e9` | `probes/mali_tile_image_repro.c`, one run of 3 cases | Kept objects, no cache: right. Shared cache: wrong. Freed objects, no cache: wrong | **Confirmed.** Extend the driver range |
+| 1 | r44p1 faults in `vkCreateComputePipelines` when the chained creation feedback has no stage entry | `4849c2e9` | `probes/compute_feedback.c`, 5 rounds, with and without a cache | count 0: SIGSEGV 10/10. No struct: right 10/10. Count 1: right 10/10. In iOS: 527 refused creates before, 0 after | **Fixed**, branch `gpu-compute-stage-feedback` |
+| 2 | r44p1 returns wrong pixels for `VK_EXT_shader_tile_image` colour reads, as r49p1 does | `4849c2e9` | `probes/mali_tile_image_repro.c`, one run of 3 cases | Kept objects, no cache: right. Shared cache: wrong. Freed objects, no cache: wrong. In iOS: black blocks before, none after | **Fixed**, branch `gpu-mali-r44p1-tile-image`; the GPU cost is still to measure |
 | 3 | PAuth traps in Safari's JIT memory cost over 2% of a core | `4849c2e9` | `probes/trapcost.c` gives the floor of one trap | A55: 3.8 us. A78: 1.0 us | Open: needs trap counts from Safari |
 | 4 | First use of a compute shader stalls frames | | After 1 | | Open |
 | 5 | Severe memory pressure kills several services in one pass and fps drops with it | | Baseline, jetsam lines | | Open |
@@ -43,6 +43,29 @@ R8, R32F and RGBA16F was run (24), reading each back (`probes/tile_image_salt.c`
 - **The fallback is right:** the same reads as input attachments of a render pass, ordered by
   `VK_EXT_rasterization_order_attachment_access` (which this driver has), gave 0 wrong of 24 in all 8 cases
   (`probes/input_attachment.c`). What it costs in GPU time is not measured yet.
+
+## iOS on the phone, 2026-12-29
+
+Firmware iOS 27.2.1, iDroid `4849c2e9`. Arms: the re-signed official build (first boot, new Data volume);
+**A1**, fix 1 alone; **A12**, fixes 1 and 2. A1 and A12 are the official APK with only the GPU host's three
+files replaced. Pictures: 1 at rest and 9 while Settings' main list scrolls, 1 after (`look.sh`, `dots.py`).
+
+| | Official | A1 | A12 |
+| --- | --- | --- | --- |
+| Compute creates ended by signal 11 | 527 in the first 12 min | 0 | 0 |
+| Pictures with black blocks at the cards' corners | 8 of 9 moving (the other showed another screen), 0 of 1 at rest | 6 of 11 | 0 of 11, twice |
+| Bluetooth, Battery, Camera, SOS symbols in Settings | blank | not looked at | drawn, after the icon cache was redrawn |
+| Weather widget's text, second dock icon | garbled, Safari's icon for Messages | not looked at | right, once redrawn |
+
+- **iOS keeps what a broken GPU drew.** 216 of 259 saved icons dated from the first boot, so the blank ones
+  stayed blank on A12 until `com.apple.IconsCache` was moved away. iDroid's "Rebuild app icons" does the same
+  but draws on the CPU; here the GPU drew them. Users of an affected phone need that step after an update.
+- **Invalid runs, not counted:** A12-1, A12-2 and A12-3 showed other screens than Settings' main list.
+- **Open: Screen Time's icon** was still blank on A12 after the redraw, though the first boot had drawn it.
+- **Open: pauses.** On A12, warm, opening Accessibility from Settings and going back (`nav.sh`): 27 to 45 fps in
+  the transition, longest gap 58 to 424 ms, on the sixth repeat too, so not only first-use compiles. One run,
+  no noise floor, no comparison with the official build yet.
+- **Open: services killed.** the first 9 minutes of the first boot logged 387 kills, 338 of them at memory level 20.
 
 ## Prior work, to credit
 
