@@ -1,0 +1,151 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: sohamxda7 <24568924+sohamxda7@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 21:30:51 +0000
+Subject: [PATCH] The tile-image reads row covers Mali r44p1 to r49p1
+
+ARM's Mali driver v1.r44p1 returns wrong pixels for
+OpColorAttachmentReadEXT as r49p1 does, and the row named r49p1 alone.
+
+Measured on a MediaTek MT6878 (Mali-G615 MC2, driverVersion 0x0b001000,
+v1.r44p1-01eac0.148b774f93332d7e562320793fb6c4c9, Android 16), drawing to
+BGRA8, R8, R32F and RGBA16F in each of their 24 orders: all 24 read wrong
+through a shared VkPipelineCache, and all 24 without a cache once the images
+of the formats before were freed. The same reads as input attachments of a
+render pass, ordered by VK_EXT_rasterization_order_attachment_access, which
+is what the runtime falls back to, were right in every order. In iDroid the
+reads put black 4x4 blocks around the rounded corners of Settings' cards
+while they scroll; with the row they are gone.
+
+Start the row at r44p1. The versions between the two are unmeasured and taken
+as theirs. Those above r49p1 are unmeasured too and keep the reads as before;
+metal2vulkan's own fix (its #150) ends them on every ARM driver. The
+fallback's cost in GPU time is not measured yet. Bump RUNTIME_VERSION to 2720.
+
+The fault was first found on this driver by zyqu666/iDroid-vienna.
+
+Upstream-Status: Pending
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Signed-off-by: sohamxda7 <24568924+sohamxda7@users.noreply.github.com>
+---
+ .../metal2vulkan-runtime/src/driver_bugs.rs   | 17 ++++++++-----
+ crates/metal2vulkan-runtime/src/floor.rs      |  3 ++-
+ .../src/tests/driver_bugs.rs                  | 24 +++++++++++++------
+ crates/metal2vulkan/src/cache/mod.rs          |  2 +-
+ 4 files changed, 31 insertions(+), 15 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/driver_bugs.rs b/crates/metal2vulkan-runtime/src/driver_bugs.rs
+index cddb4c2588119c3cfed1154315bcd0c12c1587f8..40a3bf793092d362b3f6c9cef41ca44038fa7bbb 100644
+--- a/crates/metal2vulkan-runtime/src/driver_bugs.rs
++++ b/crates/metal2vulkan-runtime/src/driver_bugs.rs
+@@ -362,15 +362,20 @@ const ROWS: &[Row] = rows! {
+     // 17): under dynamic rendering, compiling the same OpColorAttachmentReadEXT fragment
+     // shader for two different pColorAttachmentFormats in one VkDevice/VkPipelineCache
+     // (BGRA8Unorm then RGBA16Float, or vice versa) reuses the first format's tile-buffer
+-    // read for the second, corrupting the fetched pixels. Disable VK_EXT_shader_tile_image
+-    // on 0x0c401000 so Mali r49p1 falls back to ordered VkRenderPass input attachments
+-    // while leaving r54p1+ untouched.
++    // read for the second, corrupting the fetched pixels. r44p1 (reproduced on MediaTek
++    // MT6878 / Mali-G615 MC2, driverVersion 0x0b001000,
++    // v1.r44p1-01eac0.148b774f93332d7e562320793fb6c4c9, Android 16) does the same. Both
++    // also read wrong without a cache, once an image of another format was freed. Disable
++    // VK_EXT_shader_tile_image from r44p1 to r49p1 so Mali falls back to ordered
++    // VkRenderPass input attachments, which read right on r44p1. The versions between the
++    // two are unmeasured and taken as theirs; so are those above r49p1, which keep the
++    // reads as before.
+     DriverBug {
+         bug: DriverBug::TileImageColorRead,
+         driver: vk::DriverId::ARM_PROPRIETARY,
+-        versions: 0x0c40_1000..0x0c40_1001,
+-        repro: "https://github.com/tiann/iDroid/pull/5014",
+-        dies: "mali_r49p1_tile_image_color_read_bug_range",
++        versions: 0x0b00_1000..0x0c40_1001,
++        repro: "https://github.com/steelbrain/metal2vulkan/issues/105",
++        dies: "mali_tile_image_color_read_bug_range",
+     },
+ };
+ 
+diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
+index 6358592c45a00692fd1b27980162b4a242f34bc5..c018d9bdb71c4ffa1a35326c116fcf1fb2a94cc9 100644
+--- a/crates/metal2vulkan-runtime/src/floor.rs
++++ b/crates/metal2vulkan-runtime/src/floor.rs
+@@ -1481,7 +1481,8 @@ pub enum DriverBug {
+     /// Under dynamic rendering, the driver's pipeline cache reuses a compiled
+     /// `OpColorAttachmentReadEXT` shader across pipelines whose
+     /// `VkPipelineRenderingCreateInfo::pColorAttachmentFormats` differ, reading colour
+-    /// attachments with the first format's layout. Disable coherent tile-image colour reads
++    /// attachments with the first format's layout; so it reads, without a cache too, once an
++    /// image of another format was freed. Disable coherent tile-image colour reads
+     /// so passes fall back to render-pass input attachments.
+     TileImageColorRead,
+ }
+diff --git a/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs b/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs
+index 8e6c1f27a5c0a5bbedda1514a9e2e766d19ff1b6..dfda8865004c1e0645d437b8b09d808515e0c90b 100644
+--- a/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs
++++ b/crates/metal2vulkan-runtime/src/tests/driver_bugs.rs
+@@ -271,7 +271,7 @@ fn mali_r56p0_compression_matches_the_tested_build() {
+ #[test]
+ fn mali_optimal_color_afbc_bug_range() {
+     let mali = vk::DriverId::ARM_PROPRIETARY;
+-    assert_eq!(applying_to(mali, 0x0c40_0fff, b""), Vec::<DriverBug>::new());
++    assert!(!applying_to(mali, 0x0c40_0fff, b"").contains(&DriverBug::OptimalColorAfbc));
+     assert!(applying_to(mali, 0x0c40_1000, b"").contains(&DriverBug::OptimalColorAfbc));
+     assert!(
+         applying_to(mali, 0x0c40_1000, b"v1.r49p1-01eac0").contains(&DriverBug::OptimalColorAfbc)
+@@ -302,7 +302,7 @@ fn mali_optimal_color_afbc_bug_range() {
+ #[test]
+ fn mali_declared_shared_heap_coherence_bug_range() {
+     let mali = vk::DriverId::ARM_PROPRIETARY;
+-    assert_eq!(applying_to(mali, 0x0c40_0fff, b""), Vec::<DriverBug>::new());
++    assert!(!applying_to(mali, 0x0c40_0fff, b"").contains(&DriverBug::DeclaredSharedHeapCoherence));
+     assert!(applying_to(mali, 0x0c40_1000, b"").contains(&DriverBug::DeclaredSharedHeapCoherence));
+     assert!(applying_to(mali, 0x0c40_1000, b"v1.r49p1-01eac0")
+         .contains(&DriverBug::DeclaredSharedHeapCoherence));
+@@ -319,13 +319,19 @@ fn mali_declared_shared_heap_coherence_bug_range() {
+         .contains(&DriverBug::DeclaredSharedHeapCoherence));
+ }
+ 
+-/// The ARM Mali r49p1 tile-image row applies to every ARM proprietary build at `0x0c40_1000`
+-/// (including verified `v1.r49p1-03bet0` builds), dies at `0x0c40_1001`, and leaves newer Mali
+-/// drivers (such as r54p1+) and all other drivers untouched.
++/// The ARM Mali tile-image row applies to every ARM proprietary build from r44p1 (`0x0b00_1000`)
++/// to r49p1 (`0x0c40_1000`, including verified `v1.r49p1-03bet0` builds), dies at `0x0c40_1001`,
++/// and leaves older and newer Mali drivers (such as r54p1+) and all other drivers untouched.
+ #[test]
+-fn mali_r49p1_tile_image_color_read_bug_range() {
++fn mali_tile_image_color_read_bug_range() {
+     let mali = vk::DriverId::ARM_PROPRIETARY;
+-    assert_eq!(applying_to(mali, 0x0c40_0fff, b""), Vec::<DriverBug>::new());
++    assert_eq!(applying_to(mali, 0x0b00_0fff, b""), Vec::<DriverBug>::new());
++    for version in [0x0b00_1000, 0x0b00_1001, 0x0c40_0fff] {
++        assert_eq!(
++            applying_to(mali, version, b""),
++            vec![DriverBug::TileImageColorRead]
++        );
++    }
+     assert!(applying_to(mali, 0x0c40_1000, b"").contains(&DriverBug::TileImageColorRead));
+     for verified in MALI_R49P1_03BET0_VERIFIED {
+         assert_eq!(
+@@ -476,6 +482,10 @@ fn every_device_of_the_cfgs_kind_holds_its_drivers_rows() {
+                 DriverBug::DeclaredSharedHeapCoherence,
+                 DriverBug::TileImageColorRead,
+             ]
++        } else if driver.driver_id == vk::DriverId::ARM_PROPRIETARY
++            && (0x0b00_1000..0x0c40_1000).contains(&version)
++        {
++            &[DriverBug::TileImageColorRead]
+         } else {
+             rows_of(driver.driver_id, version)
+         };
+diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
+index 508f2f3a3d68cd3b18ab2af3106f7ebc58419999..f45e395c9cba0082271c0300f4af7217982372f0 100644
+--- a/crates/metal2vulkan/src/cache/mod.rs
++++ b/crates/metal2vulkan/src/cache/mod.rs
+@@ -93,7 +93,7 @@ pub const ARTIFACT_FORMAT_VERSION: u32 = 648;
+ /// changes no behaviour, and then updates that hash alone with the commit saying why, or changes
+ /// behaviour and also bumps this version. The commit that bumps it says what changed; this comment
+ /// keeps no history.
+-pub const RUNTIME_VERSION: u32 = 2719;
++pub const RUNTIME_VERSION: u32 = 2720;
+ 
+ /// Writes a digest as lowercase hex.
+ pub(crate) fn write_hex(f: &mut fmt::Formatter<'_>, name: &str, hash: &Hash256) -> fmt::Result {

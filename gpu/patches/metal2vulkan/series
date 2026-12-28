@@ -108,3 +108,4 @@ Runtime-prune-unused-trailing-Memoryless-color-attac.patch
 Runtime-keep-extended-range-texture-lowering-lazy-pe.patch
 Emit-multi-unit-joined-PSB-loads-as-flat-NonWritable.patch
 The-drawless-resolve-row-covers-every-Qualcomm-drive.patch
+The-tile-image-reads-row-covers-Mali-r44p1-to-r49p1.patch
