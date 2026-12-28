@@ -26,8 +26,23 @@ long session on this phone, with fixes that help other MediaTek phones.
 | 6 | ADPF reports get the frame threads' clock capped | | `uclamp.max` during and after swipes | | Open |
 | 7 | `libcorecrypto` traps cost a noticeable share of CPU | | Trap counts | | Open; ask the maintainer first |
 
-Run 2 checks only the R32F and RGBA16F results; the driver reports `shaderTileImageCoherentReadAccelerated` = 1, so
-iDroid does use these reads here.
+### 2 in detail: two separate faults, and a dead end
+
+The driver reports `shaderTileImageCoherentReadAccelerated` = 1, so iDroid uses these reads here. Every order of BGRA8,
+R8, R32F and RGBA16F was run (24), reading each back (`probes/tile_image_salt.c`):
+
+| Trigger | Same shader for every format | Shader made different for each format |
+| --- | --- | --- |
+| Neither | 0 of 24 wrong | 0 of 24 wrong |
+| A shared `VkPipelineCache` | 24 of 24 wrong | 0 of 24 wrong |
+| Images freed between formats, no cache | 24 of 24 wrong | **24 of 24 wrong** |
+| Pipelines freed, no cache | 0 of 24 wrong | 0 of 24 wrong |
+
+- **Dead end:** a shader that differs per format avoids the cache's fault alone. iDroid frees images all the time, so
+  the reads cannot be kept on this driver that way.
+- **The fallback is right:** the same reads as input attachments of a render pass, ordered by
+  `VK_EXT_rasterization_order_attachment_access` (which this driver has), gave 0 wrong of 24 in all 8 cases
+  (`probes/input_attachment.c`). What it costs in GPU time is not measured yet.
 
 ## Prior work, to credit
 
