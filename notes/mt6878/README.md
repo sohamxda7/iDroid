@@ -25,6 +25,10 @@ long session on this phone, with fixes that help other MediaTek phones.
 | 5 | Severe memory pressure kills several services in one pass and fps drops with it | | Baseline, jetsam lines | | Open |
 | 6 | ADPF reports get the frame threads' clock capped | `4849c2e9` | `probes/hint_cap.c`, `probes/clamp.c` during page changes, hints on and off | MediaTek's HAL holds a thread that met its target at uclamp.max 89 of 1024 and leaves it there 1.2 to 2.0 s after the last report. In Settings the busy main thread ran at 0.9 to 1.4 GHz; with `--no-frame-hint` at 2.5 GHz | **Confirmed**; fix on `adpf-idle-limit`, comparison running |
 | 7 | `libcorecrypto` traps cost a noticeable share of CPU | | Trap counts | | Open; ask the maintainer first |
+| 8 | `SwapEnd` never waits, so stale frames queue up where a picture takes longer than a refresh | `cbbd0319` | `lagq.sh`, `homeq.sh`: limits 0, 1, 2 in turns within a boot; `abq.py`, `pair.py` | Two: 38 ms less behind iOS (95%: 29 to 48), fps +4.0 (-0.3 to 8.4). One: 46 ms, +7.6 (2.4 to 12.8) | **Fixed** with 2: fork branch `swap-queue-limit`, not upstream yet |
+| 9 | The GPU library keeps its idle memory pool, and an 8 GB phone swaps for it | `cbbd0319` | `memarm.sh`: the same steps without and with upstream's open #5634 | 1331 MB held at rest without it, 814 with it; swapped in 864 MB a run, 86 with it | Theirs to land: report numbers, no patch of ours |
+| 10 | Page tables (559 MB on the phone, 427 of them iDroid's 137 processes) can be cut | `cbbd0319` | `smaps`, `VmPTE` | Median 3.0 MB a process: iOS's shared cache is about 5 GB, touched all over | **Dead end** |
+| 11 | True Tone turns the screen orange on a phone without a colour sensor | `cbbd0319` | `tint.sh`: a white spot beside the light sensor | 4 to 5 lux: white in 40 of 40 samples. Orange seen in runs without a reading beside them; the sensor often says 0, and then the light sent to iOS has no colour | Open: not yet seen at 0 lux |
 
 ### 2 in detail: two separate faults, and a dead end
 
@@ -84,6 +88,55 @@ and main; 15 not looked at). A kernel without CONFIG_UCLAMP_TASK answers a limit
 
 **What the lag is not:** ikernel's own code is 2% of Settings' main thread (`simpleperf`, 16390 samples); the rest is
 iOS's. Swapping makes single pauses worse, but the pauses also come with next to none of it.
+
+### 8 in detail: the swap queue
+
+iOS makes a frame every 10 ms or so in a transition; this phone's GPU host needs 10 to 40 ms for each. Up to 24 swaps
+queued, all shown, the last 200 to 300 ms late: smooth for a moment, then lagging. Median ms behind iOS (fps):
+
+| | no limit | 1 | 2 |
+| --- | --- | --- | --- |
+| open a page of Settings | 75 (45.6) | 9 (51.3) | 19 (48.9) |
+| leave it | 103 (50.5) | 11 (63.5) | 18 (57.0) |
+| open Settings | 104 (37.7) | 32 (47.2) | 42 (43.5) |
+| close it | 43 (46.1) | 24 (50.4) | 42 (47.7) |
+
+- **Why 2:** 1 and 2 cannot be told apart in fps here, and 1 would hold back a phone that needs more than a refresh
+  a picture but has two under way. Ask upstream to measure 1 on such a phone.
+- **60 Hz** (`--refresh 60`, one boot, limits 0 and 1): 50 fps back, 39 to 40 open, 10 to 27 ms behind. No better than
+  120 Hz with a limit. #5412 proposes 60 Hz as the default and has no measurements yet.
+- **Reviewed** by a fresh reviewer: no deadlock found. Its points on wording, the contract document and test margins are in.
+
+### 9 in detail: the GPU library's idle memory
+
+What started it: in `RH-3`, on the Home Screen, the phone swapped 4.7 GB out and 3.6 GB in with 970,000 major faults, and
+iOS showed next to no frames for about a minute, while services and Android apps were being killed. The library's pool had
+grown from 576 to 1856 MB over that afternoon's runs, and 19 idle frees had been passed over.
+
+`memarm.sh`, fixes 1, 6 and 8 in both, one boot each: three Home Screen runs of about 90 s, then 30 s of rest.
+
+| | without | with #5634 |
+| --- | --- | --- |
+| GPU host's memory during the runs | 1190 to 1529 MB | 778 to 1266 MB |
+| at rest, 30 s | 1331 MB, none given back | 814 MB |
+| Memory available at rest | 1616 MB | 1980 MB |
+| Swapped in, each run | 1181, 867, 864 MB | 587, 74, 86 MB |
+| Major faults, each run | 316,000, 229,000, 231,000 | 157,000, 20,000, 24,000 |
+| Private memory made again after a free | 0 or 1 | 20 |
+
+- Frame rates on the Home Screen did not tell the two apart. Settings had 42.6 fps with it (one run) against 47.8 and
+  49.9 without: to be repeated before saying that it costs nothing.
+- **Limits:** one boot each, in this order, and the first arm had been in use for longer. Repeat in the other order.
+- #5715 (the maintainer's) tightens the same pool, but only up to 6.5 GiB of RAM: this phone has 7.3 and is left out.
+
+**Next, in this order:** repeat 9 in the other order; what iOS does in the 0.5 s before a page opens and the 0.2 s before
+it goes back; glass that shows what is behind it without blur (Settings' Search bar); 11 at 0 lux; the full test suites.
+
+### 6, continued
+
+Reviewed too: a renewal that does not help is now the last one, and a launch boost's session is left alone. **Still open:**
+whether it earns its place. Runs differ too much (held down 47% and 6% before; 0, 0, 2, 5, 0, 12, 0% after), and no
+gain in fps is shown. Not to be proposed on these numbers.
 
 ### Rules for touching the phone
 
