@@ -248,11 +248,40 @@ Rows 0 to 229 are darkened to 3%, rows 230 to 279 to 48%, both flat. iOS means a
 - Next: hide `VK_EXT_rasterization_order_attachment_access`, then the feedback loop (`barq.sh`); trace the clean build; compare the shaders of both.
 - The phone reached 42 C after seven boots in 40 minutes, and the runs were stopped.
 
+### 14, continued: what the evening of 2026-12-29 ruled out
+
+| Run (`barq.sh`, `barfull.sh`) | Scrolled pictures with the bar |
+| --- | --- |
+| `G3-nobar`: `N8` with the GPU files of `4849c2e9` and our two GPU fixes, traced | 0 of 7 |
+| `N8`, `VK_EXT_rasterization_order_attachment_access` hidden | 5 of 5 |
+| `N8`, the feedback loop hidden | 5 of 5 |
+| `N9-newgpu`: `N8` with the GPU library of upstream `7a0ccd32` and our compute fix | 5 of 5 |
+
+- The steps drawn are the same in the clean and the broken build, so the new library carries one of them out differently.
+- Refuted with `probes/kept_alpha` and `probes/plane_tint`: a blend that keeps the alpha made without alpha in the write mask, and
+  this driver's half-float arithmetic (0 of 24 wrong).
+- Refuted with `dualsrc.sh`: #5791 (Arm's compiler and a second blend source beside several targets). None of the 854 shaders saved
+  here has a second source.
+- Next, prepared as `next.sh`: `T10-tint` (`tint-host.py`, `mask-lib.py`; local, never to be proposed) logs the tints' vertex data and blend, then leaves out
+  one kind of draw a boot. The kind without which the bar is gone is the one drawn wrong.
+
+**A fault of the driver found on the way (r44p1):** once an image is freed and one of another format is made, dynamic rendering treats the new
+one as the old format. `kept_alpha`: each format alone 0 of 12 wrong, all formats with nothing freed 0 of 48, with frees 36 of 48. Open:
+which object it hangs on, whether render pass objects have it, whether the probe is valid under the validation layers, and whether iDroid's library meets it.
+
 ### The review point of the queue limit (8)
 
 A queued eventless swap that a newer one replaces was still counted as waiting. Fixed, with a gated test that fails without it (737 ok, 1 failed)
 and passes with it (738, three times). On the phone, one boot each, two runs, ms behind iOS: back 19 and 17 before, 21 and 19 after; open 16 and
-18 before, 18 and 18 after. The fork's Test workflow passes on `849be99e`. Still to do: the 134 host tests on the phone, then push.
+18 before, 18 and 18 after. The fork's Test workflow passes on `849be99e`. 
+
+The next review found a second point, ours: a replaced swap gave its number back, so on a hidden display two callers could wait for numbers of which only one came,
+and the other waited out its two seconds. Numbers only go up again, and what waits is counted in the queue itself (`0e43a969`). The new hidden-display
+check passes 3 of 3 under qemu and fails with the kernel file of `849be99e` (29 checks unrelated to swaps fail under qemu either way). The 134 host tests
+passed on the phone on `849be99e`; to be repeated, with the timings, on `0e43a969` (`next.sh tests lag`).
+
+The compute fix was rebased twice over upstream's additions to the same list (now `c5cf6d2f`, 116 patches, round trip clean, `resync.sh`).
+Upstream's phone display is now Auto by default: 2x and 60 Hz on a phone of this class. Everything above was measured at 120 Hz, so measure again with it.
 
 ### 13, continued: light during use
 
