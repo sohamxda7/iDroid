@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 import os, sys
 O = sys.argv[1]; R = []
 for l in open(os.path.join(O, 'clamps')):

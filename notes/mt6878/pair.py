@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # pair.py DIR...: limits 1 and 2 against each other and against none, over every page of the runs: difference of the
 # means within a page type, with a 95% interval from resampling
 import os, re, random, sys

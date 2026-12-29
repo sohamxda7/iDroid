@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # memarm.sh NAME: three more Home Screen runs with the memory logged, then 30 s of rest on the Home Screen
 W=$(dirname "$0"); L=$W/../logs/ab; N=$1
 for k in 1 2 3; do bash $W/mem.sh $L/$N-m$k.mem 90 5 & MODES="- - - - - -" bash $W/homeq.sh $L/$N-m$k 1 > $L/$N-m$k.txt; wait; grep -E "INVALID" $L/$N-m$k.txt; done

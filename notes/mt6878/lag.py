@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 import os, re, sys
 O = sys.argv[1]
 rd = lambda n: open(os.path.join(O, n), errors='replace').read()

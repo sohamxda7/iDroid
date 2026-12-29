@@ -14,6 +14,8 @@ long session on this phone, with fixes that help other MediaTek phones.
 - A gain counts only outside the spread of the same build run against itself.
 - Whoever writes a change does not judge it. Record dead ends too.
 
+In the scripts, `$LAB` is the working folder beside the checkout (builds, logs, the tools' copies); set it before use.
+
 ## Hypotheses
 
 | # | Hypothesis | Base | Test | Result | Verdict |
@@ -28,7 +30,9 @@ long session on this phone, with fixes that help other MediaTek phones.
 | 8 | `SwapEnd` never waits, so stale frames queue up where a picture takes longer than a refresh | `cbbd0319` | `lagq.sh`, `homeq.sh`: limits 0, 1, 2 in turns within a boot; `abq.py`, `pair.py` | Two: 38 ms less behind iOS (95%: 29 to 48), fps +4.0 (-0.3 to 8.4). One: 46 ms, +7.6 (2.4 to 12.8) | **Fixed** with 2: fork branch `swap-queue-limit`, not upstream yet |
 | 9 | The GPU library keeps its idle memory pool, and an 8 GB phone swaps for it | `cbbd0319` | `memarm.sh`: the same steps without and with upstream's open #5634 | 1331 MB held at rest without it, 814 with it; swapped in 864 MB a run, 86 with it | Theirs to land: report numbers, no patch of ours |
 | 10 | Page tables (559 MB on the phone, 427 of them iDroid's 137 processes) can be cut | `cbbd0319` | `smaps`, `VmPTE` | Median 3.0 MB a process: iOS's shared cache is about 5 GB, touched all over | **Dead end** |
-| 11 | True Tone turns the screen orange on a phone without a colour sensor | `cbbd0319` | `tint.sh`: a white spot beside the light sensor | 4 to 5 lux: white in 40 of 40 samples. Orange seen in runs without a reading beside them; the sensor often says 0, and then the light sent to iOS has no colour | Open: not yet seen at 0 lux |
+| 11 | True Tone turns the screen orange on a phone without a colour sensor | `cbbd0319` | `tint.sh`: a white spot beside the light sensor | 4 to 5 lux: white in 40 of 40 samples. Orange seen in runs without a reading beside them; the sensor often says 0, and then the light sent to iOS has no colour | **Cause found**, see 13: at 0 lux the light sent has no colour, and the matrix turns warm. No fix written |
+| 12 | The 0.55 s before a page opens is spent on instruction-TLB misses | `e0f0716f` | `blocks.py`, `probes/codehuge.c`, a prototype | The thread is at 100% of an A78 at full clock, in iOS's own code | Open: probe and prototype next |
+| 13 | A change of the room's light makes iOS redraw a still screen at full rate for seconds | `cbbd0319` | `spells.py`, `busylux.py` over old logs; `light.sh`: light sent to iOS on a still page | Old logs: 76 of 465 s at rest were spent drawing at 60 a second or more, 6 to 7 ms of GPU a frame | **Confirmed**: any clear change starts 5 to 8 s of about 100 frames a second; a steady light, 1 a second. No fix written |
 
 ### 2 in detail: two separate faults, and a dead end
 
@@ -129,8 +133,79 @@ grown from 576 to 1856 MB over that afternoon's runs, and 19 idle frees had been
 - **Limits:** one boot each, in this order, and the first arm had been in use for longer. Repeat in the other order.
 - #5715 (the maintainer's) tightens the same pool, but only up to 6.5 GiB of RAM: this phone has 7.3 and is left out.
 
-**Next, in this order:** repeat 9 in the other order; what iOS does in the 0.5 s before a page opens and the 0.2 s before
-it goes back; glass that shows what is behind it without blur (Settings' Search bar); 11 at 0 lux; the full test suites.
+Second round, other way round (with it first): at rest 810 MB with it, 1329 without; available 2057 and 1526 MB; swapped
+in per run 842, 82, 188 MB with it, 454, 854, 417 without. Settings' frame rate is the same in both (back 60.9 and 70.1
+against 58.9 and 68.4; open 51.1 and 52.3 against 51.5 and 55.9), so the single 42.6 of the first round was a bad run.
+
+### 12 in detail: the pause before a page opens
+
+About 0.55 s from the tap to the first move when a page of Settings opens; going back, 0.11 s to the first move and
+0.23 s without one before the slide. The queue limit does not change either. What the time goes to (`ustime.py`,
+`pausehz.py`, `blocks.py`):
+
+- Settings' main thread, 85% of it in iOS's own code and not in ikernel. After the first 100 ms it runs at 100% of an A78
+  at its full 2500 MHz, so **there is no clock left to gain**. In those first 100 ms the big cores are at 0.5 to 1.0 GHz.
+- **A boost at the touch is parked.** It could win 50 ms at most, MediaTek's HAL ignored `notifyWorkloadIncrease` in the
+  probe, and upstream closed five of these for lack of evidence (#4751, #3510, #289, #3625, #3245).
+- 56% of that thread's time is in ikernel's copies of shared-cache code (`memfd:ikernel-tsd`, #3605). The code is spread
+  thinly: over 1,774 pages of 4 KB, where an A78's second-level TLB has 1,024 entries, yet 12 blocks of 2 MB hold 84%.
+  Hypothesis: 2 MB pages for those blocks save the TLB misses. A probe (`probes/codehuge.c`) and a prototype that is not
+  for upstream (`--huge-code N`) are to decide it.
+
+### 13 in detail: drawing on a still screen
+
+Seen by chance in `N5b-s2`: two spells of 8 s with 80 to 120 frames a second and 60 to 70% of the GPU's time, while the
+pictures before and after are the same still page of Settings. In runs with a steady light iOS draws at most about one frame a
+second at rest; every run whose light changed, and both at 0 lux, had spells. Written down before the test:
+
+- **Expected if light is the cause:** on a still page, sending another light (`light.sh`) starts a spell within a second
+  or two; the same light sent on does not. The panel link then shows which fade it is: the colour matrix, the brightness, or neither.
+- **Wrong if** spells start with a steady light, or a clear change of light starts none.
+- **At 0 lux** the app sends a light with no colour (XYZ 0, 0, 0). If that is behind 11, the matrix moves away from
+  daylight's while 0 is sent, and comes back afterwards.
+
+**Result** (`light-1`, `light-2`):
+
+| Light sent to iOS on a still page | Drawing | What reaches the display |
+| --- | --- | --- |
+| None, or a steady 20 lux | 1 frame a second | nothing |
+| 20 to 60 lux | about 100 a second for 5.5 s | matrix unchanged; the brightness changes at the end |
+| 60 to 20 lux | about 100 a second for 7 s and more | the same |
+| 0.05 lux in daylight's colour | a long spell | matrix unchanged |
+| 0 lux (XYZ 0, 0, 0) | a long spell | matrix turns warm: blue 1.004 to 0.900 in 14 s, and back afterwards |
+
+So the spells are iOS's auto-brightness fade, which iDroid does not put on the screen by default, and 0 lux is the orange
+of 11. Two separate ideas, neither written: never send a light without colour; and send no further lights where nothing iOS
+does with them can reach the screen. To check first: the same test with iOS's Auto-Brightness off.
+
+### New base, 2026-12-29 15:00
+
+All three branches moved to `e0f0716f` without a change to their code. #5715 and #5732, the two merges since, are for PanVK
+and phones up to 6.5 GiB. On the PC, as upstream's CI does it: ikernel and the GPU library build, 134 host tests build,
+the patch series applies and saves back the same, the hygiene check passes. 187 Python host tests: 1 failure, ThreadSanitizer refusing WSL's
+address layout (`unexpected memory mapping`); it passes under `setarch -R`.
+
+**On the phone:** 134 of 134 host tests pass. The queue limit again (8), same app, only `ikernel` differing, 12 pages each
+way a run, one boot without and two with it:
+
+| | without (`Q0a-1`, `Q0a-2`) | with (`N6-s1`, `N6b-1`, `N6b-2`) |
+| --- | --- | --- |
+| back, ms behind iOS (p90) | 89 (148), 114 (185) | 18 (40), 20 (41), 16 (41) |
+| open, ms behind iOS (p90) | 99 (181), 95 (196) | 15 (41), 18 (42), 15 (43) |
+| back, fps | 55.8, 54.4 | 58.2, 63.6, 58.6 |
+| open, fps | 47.7, 42.9 | 49.9, 49.9, 52.9 |
+
+**The compute fix (1) again**, `suite7.sh`, `m2vrun7.sh`, `m2vdevrun7.sh`, each with and without it:
+
+- 0 refused creates in all five runs (three boots). `every_device_makes_an_evicted_variant_again`, which makes kernels on the real GPU: the
+  driver faults 5 of 5 without it, 5 of 5 pass with it.
+- metal2vulkan-runtime's 497 tests without a device: all pass, both ways. They need the source tree beside them.
+- Its device tests (`--cfg m2v_gpu`), the 253 about kernels: 205 cannot run on the phone, for want of `llvm-as` or the validation
+  layers, so they say nothing. Of the other 48, 47 pass without the fix and 48 with it.
+- reims-vgpu's 3,786 tests: 41 failed. Run again one at a time, 40 fail both ways and one passes both ways. The ones looked at
+  want a compiler, the sources or rights the shell user lacks.
+
+**In the fork's CI** (branches `ci/...`, same commits): upstream's Test workflow passes for both, guest tests included.
 
 ### 6, continued
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 import os, re, sys
 O = sys.argv[1]; cmd = {}
 for l in open(os.path.join(O, 'cmdlines'), errors='replace'):

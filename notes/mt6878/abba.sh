@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # abba.sh ROUND ORDER...: one boot per arm. old = as released, renew = fix, noapps = fix + app threads left out, off = no hints
 set -u
 R=$1; shift; W=$(dirname "$0")

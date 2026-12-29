@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # homeq.sh OUTDIR [ROUNDS]: from anywhere in iOS go Home, then swipe to the next page and back, and open Settings and
 # leave it again. MODES: files/swaps-ahead for each round (a test kernel's; others ignore it).
 set -u

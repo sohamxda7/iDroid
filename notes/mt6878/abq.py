@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # abq.py DIR...: lagq.sh's pages by the limit of the swap queue (0: none): medians over the pages of each
 import os, re, statistics as st, sys
 R = {}

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 # ab.py NAME...: one line per run: what a person feels (tap to first movement, longest freeze) and why (clock, limit)
 import glob, os, statistics as st, sys
 L = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'logs', 'ab')

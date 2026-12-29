@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 import os, re, sys
 O = sys.argv[1]; F = []
 for l in open(os.path.join(O, 'gpu-host.log'), errors='replace'):

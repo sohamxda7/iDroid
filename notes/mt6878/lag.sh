@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # lag.sh OUTDIR [ROUNDS]: from Settings' main list open Accessibility and go back ROUNDS times (default 5).
 # Everything carries CLOCK_MONOTONIC, so gaps on the screen can be laid beside what the host, ikernel and
 # the threads did. Android gives the touches to iDroid's windows alone (c/UidTap.java); the run ends as soon as iDroid is not in front. A picture before and after proves which screen it was: look at them.

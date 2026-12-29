@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # start.sh NAME HOST_ARG...: one boot of iOS with these gpu-host arguments (besides --trace-frames -v) and Settings opened. It restarts iDroid only where
 # iDroid is in front already; TAKE=1 brings it there (the first arm of a series the user agreed to).
 set -u

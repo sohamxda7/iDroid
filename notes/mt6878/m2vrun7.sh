@@ -1,0 +1,7 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# m2vrun7.sh ARM JOBS: metal2vulkan-runtime's tests on the phone, one process a test; prints the counts and the failures
+export MSYS_NO_PATHCONV=1; adb push -q "$(cygpath -w "$(dirname "$0")/m2v7/src-$1.tgz")" /data/local/tmp/idroid-suite/m2v/ >/dev/null; adb shell "cd /data/local/tmp/idroid-suite/m2v; rm -rf src.$1; mkdir src.$1; tar -C src.$1 -xzf src-$1.tgz"
+adb shell "A=$1; J=${2:-6}; "'cd /data/local/tmp/idroid-suite/m2v; rm -rf r.$A; mkdir -p r.$A tmp; cp $A src.$A/t; cd src.$A/crates/metal2vulkan-runtime; export CARGO_MANIFEST_DIR=$PWD; cd /data/local/tmp/idroid-suite/m2v; export TMPDIR=$PWD/tmp HOME=$PWD/tmp RUST_BACKTRACE=0; ./$A --list --format terse 2>/dev/null </dev/null | sed -n "s/: test\$//p" | sort > a.$A; ./$A --list --format terse --ignored 2>/dev/null </dev/null | sed -n "s/: test\$//p" | sort > i.$A; comm -23 a.$A i.$A > t.$A
+j=0; while [ $j -lt $J ]; do (awk -v j=$j -v n=$J "NR % n == j" t.$A | while IFS= read -r t; do timeout -s KILL 60 src.$A/t --exact "$t" --nocapture </dev/null > r.$A/log.$j 2>&1; r=$?; echo "$r $t"; [ $r = 0 ] || grep -a -m1 -A1 "panicked at" r.$A/log.$j | tail -1 | cut -c1-140 | sed "s/^/     /"; done > r.$A/out.$j) & j=$((j+1)); done; wait
+echo "$A: $(cat r.$A/out.* | grep -c "^0 ") passed, $(cat r.$A/out.* | grep -E "^[1-9]" | wc -l) failed of $(wc -l < t.$A), $(wc -l < i.$A) ignored"; cat r.$A/out.* | grep -E -A1 "^[1-9]" | grep -v "^--"'

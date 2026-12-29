@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // iostap PANEL_SOCKET: touches for iOS alone, through ikernel's panel link (kernel/hostlink.h). Commands on stdin, one
-// a line, 0..1 across iOS's screen: "tap X Y" and "swipe X1 Y1 X2 Y2 SECONDS"; each is answered with the
+// a line, 0..1 across iOS's screen: "tap X Y", "swipe X1 Y1 X2 Y2 SECONDS" and "light X Y Z SECONDS"; each is answered with the
 // CLOCK_MONOTONIC ms of its first touch. Android's `input` touches whatever is on top: a notification's banner,
 // another app. Run it with run-as: the socket takes the app's user only. It stays connected as the app does: a touch
 // sent right after connecting can reach iOS all at once, its down and its up together.
@@ -45,6 +45,14 @@ int main(int c, char **v) {
       first = touch(0, a, b);
       for (int k = 1; k <= n; k++) { usleep((useconds_t)(s * 1e6f / n)); touch(1, a + (x - a) * k / n, b + (y - b) * k / n); }
       touch(2, x, y);
+    } else if (sscanf(line, "light %f %f %f %f", &a, &b, &x, &s) == 4) {  // CIE X Y Z, Y in lux, fifty times a second
+      first = now();
+      for (int k = 0; k < (int)(s * 50); k++) {
+        const uint64_t at = now();
+        struct { uint32_t magic, at[2], zero[2]; } when = {0x4D544449, {(uint32_t)at, (uint32_t)(at >> 32)}, {0, 0}};
+        struct { uint32_t magic, sensor; float x, y, z; } r = {0x4E534449, 6, a, b, x};  // 'IDSN', the ambient light
+        put(&when, sizeof when); put(&r, sizeof r); usleep(20000);
+      }
     } else { fprintf(stderr, "iostap: what is %s", line); return 2; }
     printf("%.3f\n", first / 1e6); fflush(stdout);
   }
