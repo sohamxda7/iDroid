@@ -31,7 +31,7 @@ On an older base (`cbbd0319`), limits switched in turns within each of two boots
 
 - The wait before a page starts to move (about 0.55 s) is iOS's own work and does not change.
 - `iokittest` has a new case: a display that takes 300 ms for a picture. The first two swaps return at once, the third waits, and all three are shown and released.
-- All 134 host tests pass on the phone. The Test workflow passes in my fork, guest and ABI tests included.
+- All 134 host tests pass on the phone. The Test workflow passes in my fork, guest and ABI tests included, and so does the APK build (with this repository's version tags fetched, which a fork lacks). The Docker build has not run yet.
 
 Both arms on `e0f0716f` also carry two local GPU host changes that are not in this PR (compute pipelines on this driver, and an end to idle hint sessions). `ikernel` is exactly this branch's.
 
