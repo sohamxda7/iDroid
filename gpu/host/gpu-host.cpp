@@ -56,6 +56,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/timerfd.h>
 #include <sys/un.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -456,6 +457,17 @@ class Host {
   }
   void apply_placement() {
     perf_.apply_placement(g_frame_hint && placement_fd_ >= 0 ? &frame_hint_ : nullptr);
+  }
+  // Runs out once frames have stopped: the listener then renews the hint sessions.
+  int idle_fd() const { return idle_fd_; }
+  void renew_idle_hint() {
+    uint64_t expirations;
+    if (read(idle_fd_, &expirations, sizeof expirations) != sizeof expirations) return;
+    if (const int64_t left = frame_hint_.renew_idle(); left > 0) arm_idle(left);
+  }
+  void arm_idle(int64_t ns) {
+    const itimerspec at = {{}, {static_cast<time_t>(ns / 1000000000), static_cast<long>(ns % 1000000000)}};
+    timerfd_settime(idle_fd_, 0, &at, nullptr);
   }
   // Sets how long a present waits for its picture before the frame is left to the caller.
   void set_present_drawn_ms(int ms) { present_drawn_ms_ = ms; }
@@ -4997,8 +5009,9 @@ class Host {
         (void)write(placement_fd_, &request, sizeof request);
       }
     }
-    if (actual_ns && period_ns && g_frame_hint)
-      frame_hint_.report(actual_ns, static_cast<int64_t>(period_ns), drawn, placement_fd_ >= 0);
+    if (actual_ns && period_ns && g_frame_hint &&
+        frame_hint_.report(actual_ns, static_cast<int64_t>(period_ns), drawn, placement_fd_ >= 0))
+      arm_idle(FrameHint::kIdleGapNs);
     return kIOReturnSuccess;
   }
 
@@ -5817,6 +5830,7 @@ class Host {
   GpuPerf perf_{say};
   MemWarm warm_{say};
   const int placement_fd_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+  const int idle_fd_ = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
   PeerWatcher peers_;
 };
 
@@ -6086,15 +6100,17 @@ int main(int argc, char** argv) {
   }).detach();
   say("listening on %s", path);
   // A missing eventfd leaves the original startup and QueueCreate scans in place.
-  pollfd wake[] = {{listener, POLLIN, 0}, {host.placement_fd(), POLLIN, 0}};
+  pollfd wake[] = {{listener, POLLIN, 0}, {host.placement_fd(), POLLIN, 0}, {host.idle_fd(), POLLIN, 0}};
   for (;;) {
-    if (poll(wake, 2, -1) < 0) {
+    if (poll(wake, 3, -1) < 0) {
       if (errno == EINTR) continue;
       say("poll: %s", strerror(errno));
       return 1;
     }
     if (wake[1].revents & POLLIN) host.refresh_placement();
     if (wake[1].revents & (POLLERR | POLLHUP | POLLNVAL)) wake[1].fd = -1;
+    if (wake[2].revents & POLLIN) host.renew_idle_hint();
+    if (wake[2].revents & (POLLERR | POLLHUP | POLLNVAL)) wake[2].fd = -1;
     if (!wake[0].revents) continue;
     int fd = accept4(listener, nullptr, nullptr, SOCK_CLOEXEC);
     if (fd < 0) {

@@ -445,6 +445,12 @@ under the hint too, in a second session (`the frame hint: a session of iOS's N t
 names the thread that gives the compositor's swaps and the main thread of each process spawned as
 an app (`kFrameThread`).
 
+A phone's power service can hold the threads of a session that meets its target below their full
+speed (`uclamp.max`), and leave them there after the last frame: a MediaTek MT6878's does for 1.2 to
+2.0 s, which is when an app works out its next page. So 250 ms after the last report the host reads
+its threads' limits, and where one is left limited it makes the session anew, which lifts it at once
+(`left limited` in the log, the first time).
+
 An app's main thread can spend most of a refresh preparing a frame that the
 host then copies quickly. The guest session reports the larger of the host's
 duration and the CPU time of the busiest participating app main thread

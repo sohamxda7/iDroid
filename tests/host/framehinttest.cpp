@@ -57,6 +57,7 @@ struct Fake {
   int guest_reads = 0;                    // names of iOS's threads read
   std::map<int32_t, uint64_t> runtime;
   std::vector<int32_t> runtime_reads;
+  std::map<int32_t, int> limits;  // uclamp.max by thread, 1024 where absent
 };
 
 Fake* g;
@@ -129,6 +130,10 @@ int seam_set_threads(void*, const pid_t* tids, size_t size) {
   return size > g->refuse_above ? -1 : 0;
 }
 int seam_max_threads(void*) { return g->cap; }
+int seam_limit(int32_t tid) {
+  auto it = g->limits.find(tid);
+  return it == g->limits.end() ? 1024 : it->second;
+}
 int seam_notify_workload_increase(void*, bool cpu, bool gpu, const char* name) {
   g->workload_increases.push_back({cpu, gpu, name ? name : ""});
   return 0;
@@ -156,6 +161,7 @@ FrameHint::Seams test_seams() {
   seams.report = seam_report;
   seams.close = seam_close;
   seams.set_threads = seam_set_threads;
+  seams.limit = seam_limit;
   seams.max_threads = seam_max_threads;
   seams.notify_workload_increase = seam_notify_workload_increase;
   seams.preferred_rate = seam_preferred_rate;
@@ -556,6 +562,120 @@ void test_workload_increase_on_idle_resume() {
   legacy_hint.report(3000000, 8000000);
   check(legacy.reports == std::vector<int64_t>({4000000, 12000000}),
         "without API 36 workload increase, idle resume still keeps boosted duration fallback");
+}
+
+// A service that holds threads down between frames: both sessions are made anew once frames stop.
+void test_renewal_after_the_last_frame() {
+  Fake fake;
+  g = &fake;
+  fake.threads = {101, 102, 103};
+  fake.guests = {{201, "backboardd"}, {202, "Preferences"}};
+  FrameHint hint(seam_say, test_seams(), &fake);
+  hint.add_guest(201, true);
+  hint.add_guest(202);
+  check(hint.report(3000000, 8000000), "the first frame asks for the idle timer");
+  fake.now += 8000000;
+  check(!hint.report(3000000, 8000000), "the next does not ask again");
+  const int creates = fake.creates;
+  fake.limits = {{102, 89}, {202, 491}};
+  fake.now += 100000000;
+  check(hint.renew_idle() == 150000000 && fake.creates == creates,
+        "while frames may still come nothing is renewed, and the rest of the wait is returned");
+  fake.now += 150000000;
+  check(hint.renew_idle() == 50000000 && fake.creates == creates + 2 && fake.closes == 2,
+        "limited threads get new sessions, the old ones are closed, and the result is to be checked");
+  check(fake.made[creates] == std::vector<int32_t>({101, 102, 103}) &&
+            fake.made[creates + 1] == std::vector<int32_t>({201, 202}) && fake.made_targets.back() == 6000000,
+        "the new sessions have the same threads and target");
+  check(logged("left limited to") == 1, "the log says so once");
+
+  fake.limits.clear();
+  fake.now += 50000000;
+  check(hint.renew_idle() == 0 && fake.creates == creates + 2, "the limit is lifted: there is no more to do");
+  check(hint.report(3000000, 8000000), "the first frame after a renewal asks for the timer again");
+  fake.now += 250000000;
+  check(hint.renew_idle() == 0 && fake.creates == creates + 2 && fake.closes == 2,
+        "a service that limits nobody keeps its sessions");
+
+  hint.report(3000000, 8000000);
+  fake.limits = {{101, 89}, {103, -1}};
+  fake.now += 250000000;
+  hint.renew_idle();
+  check(fake.creates == creates + 3 && fake.made.back() == std::vector<int32_t>({101, 102}),
+        "a thread that is gone is left out");
+
+  hint.report(3000000, 8000000);
+  fake.limits = {{101, 89}};
+  fake.refuse_above = 0;
+  fake.now += 250000000;
+  const int closes = fake.closes;
+  hint.renew_idle();
+  const size_t reports = fake.reports.size();
+  hint.report(3000000, 8000000);
+  check(fake.closes == closes && fake.reports.size() == reports + 2, "a refused renewal leaves the sessions in use");
+}
+
+// Threads limited by something else than their session: renewed once, then left alone.
+void test_a_renewal_that_does_not_help() {
+  Fake fake;
+  g = &fake;
+  fake.threads = {101};
+  fake.limits = {{101, 512}};
+  FrameHint hint(seam_say, test_seams(), &fake);
+  hint.report(3000000, 8000000);
+  fake.now += 250000000;
+  check(hint.renew_idle() == 50000000 && fake.creates == 2, "a limited thread gets a new session");
+  fake.now += 50000000;
+  check(hint.renew_idle() == 0 && logged("are limited too") == 1, "which is seen not to help");
+  for (int i = 0; i < 3; ++i) {
+    hint.report(3000000, 8000000);
+    fake.now += 250000000;
+    hint.renew_idle();
+  }
+  check(fake.creates == 2, "and no other is made");
+}
+
+// A launch boost given after the last frame keeps its session as long as a frame would.
+void test_a_launch_boost_is_not_cut_short() {
+  Fake fake;
+  g = &fake;
+  fake.threads = {101};
+  fake.guests = {{201, "Preferences"}};
+  FrameHint hint(seam_say, test_seams(), &fake);
+  hint.report(3000000, 8000000);
+  fake.now += 200000000;
+  hint.add_guest(201, false, true);
+  const int creates = fake.creates;
+  fake.limits = {{101, 89}};
+  fake.now += 50000000;
+  check(hint.renew_idle() == 200000000 && fake.creates == creates, "the boost's session is left to it");
+  fake.now += 200000000;
+  hint.renew_idle();
+  check(fake.creates == creates + 1, "and renewed after it where a thread is still limited");
+}
+
+// The real reader, on a thread of its own: no limit first, then one it is given (where the
+// kernel has them).
+void test_reads_a_threads_limit() {
+  std::thread([] {
+    const auto tid = static_cast<int32_t>(syscall(SYS_gettid));
+    check(FrameHint::thread_limit(tid) == FrameHint::kNoLimit, "a thread without a limit reads as one");
+    struct {
+      uint32_t size, policy;
+      uint64_t flags;
+      int32_t nice;
+      uint32_t priority;
+      uint64_t runtime, deadline, period;
+      uint32_t util_min, util_max;
+    } attr = {};
+    attr.size = sizeof attr;
+    attr.flags = 0x08 | 0x10 | 0x40;  // SCHED_FLAG_KEEP_POLICY, KEEP_PARAMS, UTIL_CLAMP_MAX
+    attr.util_max = 300;
+    if (syscall(SYS_sched_setattr, tid, &attr, 0) == 0)
+      check(FrameHint::thread_limit(tid) == 300, "a thread's limit is read");
+    else
+      printf("skip a thread's limit is read: none can be set (errno %d)\n", errno);
+  }).join();
 }
 
 // Exercise the real /proc name reader. An ordinary host thread precedes the
@@ -2492,6 +2612,10 @@ int main() {
   test_frame_threads_prioritized();
   test_workload_increase_on_idle_resume();
   test_sparse_resume();
+  test_renewal_after_the_last_frame();
+  test_a_renewal_that_does_not_help();
+  test_a_launch_boost_is_not_cut_short();
+  test_reads_a_threads_limit();
   test_vgpu_threads_above_host_and_workers();
   test_decoder_name();
   test_library_threads_excluded_at_all_counts();

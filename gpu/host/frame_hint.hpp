@@ -85,6 +85,16 @@
 // keeps the old session without retrying that reporter each scan. API 34 can update a live
 // session with setThreads. API 33 needs a new session.
 //
+// A power HAL may also hold a session's threads down: MediaTek's lowers their uclamp.max while
+// frames finish early, and leaves it there for 1.2 to 2 s after the last report. On an Infinix
+// X6870 (MT6878) a thread that had met its target was still held at 89 of 1024, and a page
+// opened in Settings soon after an animation was laid out at 0.9 to 1.4 GHz on a 2.5 GHz core. A
+// long report lifts that only to 491, and the workload notifications do nothing; a session that
+// has had no report limits nobody (**measured** 2026-12-29). So once frames have stopped for
+// kIdleGapNs, a session one of whose threads is limited is replaced by a new one (renew_idle).
+// That is done then because making one takes 6 to 9 ms there, too long for a frame. Where the
+// new session's threads are limited too, the limit is not the session's: no more are renewed.
+//
 // Some phones' power HALs have no hint sessions at all. Their service reports a preferred
 // update rate of -1 and refuses every session from every process, the foreground app's
 // included (a Galaxy S21 Ultra, SM-G998B, Android 15: `dumpsys performance_hint` shows
@@ -254,6 +264,8 @@ class FrameHint {
     // A guest thread's name, false where the thread is gone: one that is gone or now another's
     // leaves the guest's session.
     bool (*guest_comm)(int32_t tid, char (&comm)[64]) = nullptr;
+    // A thread's uclamp.max, kNoLimit for none (or none known), negative where the thread is gone.
+    int (*limit)(int32_t tid) = nullptr;
     GuestWork::Read guest_runtime = nullptr;  // empty for swap-to-picture reports alone
     CreateSession create = nullptr;
     UpdateTarget update_target = nullptr;
@@ -294,10 +306,11 @@ class FrameHint {
   // frame the window drew (`drawn`), or the elapsed time until the present wait timed out. Both
   // durations reach the hint service; only confirmed draws are logged as swap-to-picture times.
   // Nothing for a time of none, or one a second or more (a guest that stood still, not a frame).
-  void report(int64_t actual_ns, int64_t period_ns, bool drawn = true, bool placement_scans = false) {
-    if (actual_ns <= 0 || period_ns <= 0 || actual_ns >= kSecondNs) return;
+  // True for the first report since the sessions were last idle: renew_idle is due in kIdleGapNs.
+  bool report(int64_t actual_ns, int64_t period_ns, bool drawn = true, bool placement_scans = false) {
+    if (actual_ns <= 0 || period_ns <= 0 || actual_ns >= kSecondNs) return false;
     std::lock_guard<std::mutex> hold(lock_);
-    if (unsupported_ || !load()) return;
+    if (unsupported_ || !load()) return false;
     const int64_t now = seams_.now();
     const int64_t effective_target = (period_ns * 3) / 4;
     // Record the panel-derived target before session creation so APerformanceHint_createSession
@@ -325,7 +338,7 @@ class FrameHint {
         update_threads(now, std::move(ids), pending_.empty() ? nullptr : pending_.data());
       }
     }
-    if (unsupported_) return;
+    if (unsupported_) return false;
     // iOS's threads keep a clock of their own: this process's, once due, can wait frames on end
     // for a placement scan's snapshot, and theirs are not read again at each of those frames.
     if (guests_changed_ || guests_at_ < 0 || now - guests_at_ >= kThreadRefreshNs) {
@@ -336,7 +349,7 @@ class FrameHint {
         launch_floor_until_ = 0;
       }
     }
-    if (!session_ && !guest_session_) return;
+    if (!session_ && !guest_session_) return false;
     if (session_ && effective_target != target_ns_ && seams_.update_target(session_, effective_target) == 0)
       target_ns_ = effective_target;
     if (guest_session_ && effective_target != guest_target_ns_ &&
@@ -385,6 +398,31 @@ class FrameHint {
     send(session_, reported_ns);
     if (send(guest_session_, guest_ns) && seams_.guest_runtime) ++guest_errors_;
     note(now, actual_ns, drawn);
+    return !std::exchange(renewal_due_, true);
+  }
+
+  // Once no frame has been reported for kIdleGapNs, gives the threads that the service still
+  // limits a new session (see the header). Returns the time until it is to be called again, 0
+  // for not before the next report that asks for it.
+  int64_t renew_idle() {
+    std::lock_guard<std::mutex> hold(lock_);
+    const int64_t now = seams_.now();
+    // A launch boost's report counts: its session is not taken from it at once.
+    const int64_t last = std::max(last_report_at_, last_launch_boost_at_);
+    const int64_t left = last + kIdleGapNs - now;
+    if (left > 0) return left;
+    renewal_due_ = false;
+    if (renewal_useless_) return 0;
+    if (renewed_at_ > last) {  // no report since: did it help?
+      renewed_at_ = -1;
+      renewal_useless_ = lowest_limit(tids_) < kNoLimit || lowest_limit(guest_tids_) < kNoLimit;
+      if (renewal_useless_) say_("the frame hint: a new session's threads are limited too: no more are renewed");
+      return 0;
+    }
+    const bool renewed = renew(session_, tids_, target_ns_);
+    if (!renew(guest_session_, guest_tids_, guest_target_ns_) && !renewed) return 0;
+    renewed_at_ = now;
+    return kRenewalCheckNs;
   }
 
   // A thread of iOS's that carries the frame (kFrameThread), `compositor` where it is the one
@@ -450,10 +488,28 @@ class FrameHint {
     if (seams_.report(guest_session_, boost_ns) && seams_.guest_runtime) ++guest_errors_;
   }
 
+  static constexpr int64_t kIdleGapNs = 250000000;
+  static constexpr int64_t kRenewalCheckNs = 50000000;  // a renewal lifts a limit within 6 ms
+  static constexpr int kNoLimit = 1024;
+
+  // Any thread's uclamp.max, negative where it is gone. A kernel without utilization clamps
+  // answers 0 or a shorter structure.
+  static int thread_limit(int32_t tid) {
+    struct {  // struct sched_attr, up to its second version
+      uint32_t size, policy;
+      uint64_t flags;
+      int32_t nice;
+      uint32_t priority;
+      uint64_t runtime, deadline, period;
+      uint32_t util_min, util_max;
+    } attr = {};
+    if (syscall(SYS_sched_getattr, tid, &attr, sizeof attr, 0) != 0) return errno == ESRCH ? -1 : kNoLimit;
+    return attr.size >= sizeof attr && attr.util_max ? static_cast<int>(attr.util_max) : kNoLimit;
+  }
+
  private:
   static constexpr int64_t kSecondNs = 1000000000;
   static constexpr int64_t kThreadRefreshNs = 2 * kSecondNs;
-  static constexpr int64_t kIdleGapNs = 250000000;
   static constexpr int64_t kLaunchBoostCooldownNs = 100000000;
   // Bridge the initial 50 ms GuestWork scan + one frame pair so short compositor swaps
   // during SpringBoard's zoom animation do not immediately pull ADPF headroom back down.
@@ -499,6 +555,7 @@ class FrameHint {
     if (proc_threads && !seams_.thread_ticks) seams_.thread_ticks = &FrameHint::proc_thread_ticks;
     if (live_proc_threads && !seams_.thread_alive) seams_.thread_alive = &FrameHint::proc_thread_alive;
     if (!seams_.guest_comm) seams_.guest_comm = &FrameHint::any_thread_comm;
+    if (!seams_.limit) seams_.limit = &FrameHint::thread_limit;
   }
 
   static int64_t now_ns() {
@@ -1016,6 +1073,36 @@ class FrameHint {
     return true;
   }
 
+  // A new session in place of one that left a thread limited, over those of its threads that
+  // still stand. Refused, the old one stays.
+  bool renew(void*& session, std::vector<int32_t>& tids, int64_t target) {
+    if (!session) return false;
+    std::vector<int32_t> live;
+    const int lowest = lowest_limit(tids, &live);
+    if (lowest >= kNoLimit) return false;
+    void* fresh = seams_.create(manager_, live.data(), live.size(), target ? target : initial_target_ns_);
+    if (!fresh) return false;
+    seams_.close(session);
+    session = fresh;
+    tids = std::move(live);
+    if (!std::exchange(renewal_said_, true))
+      say_("the frame hint: a thread was left limited to %d of 1024 after the last frame: "
+           "its session is made anew when frames stop", lowest);
+    return true;
+  }
+
+  // The lowest limit of the threads that still stand, and which those are.
+  int lowest_limit(const std::vector<int32_t>& tids, std::vector<int32_t>* live = nullptr) {
+    int lowest = kNoLimit;
+    for (int32_t tid : tids) {
+      const int limit = seams_.limit(tid);
+      if (limit < 0) continue;
+      if (live) live->push_back(tid);
+      lowest = std::min(lowest, limit);
+    }
+    return lowest;
+  }
+
   void sync_guest_work() {
     if (!seams_.guest_runtime) return;
     std::vector<int32_t> apps;
@@ -1157,6 +1244,10 @@ class FrameHint {
   int64_t pending_at_ = -1;
   int64_t threads_at_ = -1;     // when they were last read
   int64_t last_report_at_ = -1;
+  bool renewal_due_ = false;   // frames have been reported since the last renew_idle
+  bool renewal_said_ = false;
+  int64_t renewed_at_ = -1;       // the last renewal, until it is known whether it helped
+  bool renewal_useless_ = false;  // it did not: the limit is not the session's
   int64_t sparse_since_ = -1;
   int64_t initial_target_ns_ = 0;
   int64_t target_ns_ = 0;
