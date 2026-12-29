@@ -11,6 +11,8 @@ set -e
 cd "$(dirname "$0")/.."
 SDK="${ANDROID_HOME:-$HOME/dev/env/android-sdk}"
 O=build/apk
+# Test branch only: a fork has no version tags, and the APK workflow wants one.
+git fetch -q https://github.com/tiann/iDroid.git 'refs/tags/*:refs/tags/*'
 # The version, from git: the name is the last tag's ("v0.3" makes 0.3), with what came after
 # it as git describe says it ("0.3-2-gabc1234", "-dirty" with uncommitted changes); the code
 # is the number of commits, which only grows. Without git (a source archive) VERSION_NAME and
