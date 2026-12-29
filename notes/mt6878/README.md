@@ -23,7 +23,7 @@ long session on this phone, with fixes that help other MediaTek phones.
 | 3 | PAuth traps in Safari's JIT memory cost over 2% of a core | `4849c2e9` | `probes/trapcost.c` gives the floor of one trap | A55: 3.8 us. A78: 1.0 us | Open: needs trap counts from Safari |
 | 4 | First use of a compute shader stalls frames | | After 1 | | Open |
 | 5 | Severe memory pressure kills several services in one pass and fps drops with it | | Baseline, jetsam lines | | Open |
-| 6 | ADPF reports get the frame threads' clock capped | | `uclamp.max` during and after swipes | | Open |
+| 6 | ADPF reports get the frame threads' clock capped | `4849c2e9` | `probes/hint_cap.c`, `probes/clamp.c` during page changes, hints on and off | MediaTek's HAL holds a thread that met its target at uclamp.max 89 of 1024 and leaves it there 1.2 to 2.0 s after the last report. In Settings the busy main thread ran at 0.9 to 1.4 GHz; with `--no-frame-hint` at 2.5 GHz | **Confirmed**; fix on `adpf-idle-limit`, comparison running |
 | 7 | `libcorecrypto` traps cost a noticeable share of CPU | | Trap counts | | Open; ask the maintainer first |
 
 ### 2 in detail: two separate faults, and a dead end
@@ -66,6 +66,24 @@ files replaced. Pictures: 1 at rest and 9 while Settings' main list scrolls, 1 a
   the transition, longest gap 58 to 424 ms, on the sixth repeat too, so not only first-use compiles. One run,
   no noise floor, no comparison with the official build yet.
 - **Open: services killed.** the first 9 minutes of the first boot logged 387 kills, 338 of them at memory level 20.
+
+### 6 in detail: the limit that outlives the animation
+
+`probes/hint_cap.c`, run as the app: 1.5 s of 120 Hz frames of 2 ms against a 6.25 ms target, then one action.
+
+| Action when frames stop | uclamp.max of the thread afterwards |
+| --- | --- |
+| None | 89, until the HAL drops it 1.2 to 2.0 s later |
+| One report of the target | 294 |
+| One report of twice the target (what iDroid sends for the first frame after a pause) | 491 |
+| `notifyWorkloadReset`, `notifyWorkloadIncrease` (API 36) | 89: no effect |
+| Close the session, or replace it with a new one | 1024 within 6 ms (8 of 8, `probes/renew.c`) |
+
+Making a session takes 6 to 9 ms, closing one 0.4 ms, `sched_getattr` 3 us (allowed to apps in Android 13, 14, 16
+and main; 15 not looked at). A kernel without CONFIG_UCLAMP_TASK answers a limit of 0, which must not be read as one.
+
+**What the lag is not:** ikernel's own code is 2% of Settings' main thread (`simpleperf`, 16390 samples); the rest is
+iOS's. Swapping makes single pauses worse, but the pauses also come with next to none of it.
 
 ## Prior work, to credit
 
