@@ -20,7 +20,7 @@ In the scripts, `$LAB` is the working folder beside the checkout (builds, logs, 
 
 | # | Hypothesis | Base | Test | Result | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| 1 | r44p1 faults in `vkCreateComputePipelines` when the chained creation feedback has no stage entry | `4849c2e9` | `probes/compute_feedback.c`, 5 rounds, with and without a cache | count 0: SIGSEGV 10/10. No struct: right 10/10. Count 1: right 10/10. In iOS: 527 refused creates before, 0 after | **Fixed** (still needed on `cbbd0319`, moved there), branch `gpu-compute-stage-feedback` |
+| 1 | r44p1 faults in `vkCreateComputePipelines` when the chained creation feedback has no stage entry | `4849c2e9` | `probes/compute_feedback.c`, 5 rounds, with and without a cache | count 0: SIGSEGV 10/10. No struct: right 10/10. Count 1: right 10/10. In iOS: 527 refused creates before, 0 after | **Fixed** (still needed on `cbbd0319`, moved there), branch `gpu-compute-stage-feedback`, proposed upstream as #5753 |
 | 2 | r44p1 returns wrong pixels for `VK_EXT_shader_tile_image` colour reads, as r49p1 does | `4849c2e9` | `probes/mali_tile_image_repro.c`, one run of 3 cases | Kept objects, no cache: right. Shared cache: wrong. Freed objects, no cache: wrong. In iOS: black blocks before, none after | **Retired**: metal2vulkan #150, in upstream since `356c5014` (#5674), turns the reads off on every Arm driver. Before that: fixed, branch `gpu-mali-r44p1-tile-image`; the GPU cost is still to measure |
 | 3 | PAuth traps in Safari's JIT memory cost over 2% of a core | `4849c2e9` | `probes/trapcost.c` gives the floor of one trap | A55: 3.8 us. A78: 1.0 us | Open: needs trap counts from Safari |
 | 4 | First use of a compute shader stalls frames | | After 1 | | Open |
@@ -216,7 +216,7 @@ way a run, one boot without and two with it:
   want a compiler, the sources or rights the shell user lacks.
 
 **In the fork's CI** (branches `ci/...`, same commits): upstream's Test workflow passes for both, guest tests included. The APK
-workflow stops in any fork without version tags; with a test-only commit that fetches upstream's, it passes for `swap-queue-limit`.
+workflow stops in any fork without version tags; with a test-only commit that fetches upstream's, it passes for both.
 Never push `v*` tags to the fork for this: they start its release job.
 
 ### 6, continued
@@ -241,6 +241,16 @@ frame rate as Android's touches (33 and 35 fps).
 
 **Invalid:** the first series of 2026-12-29 (11:40 to 11:53), for the reasons above, and `check-1` (85 fps), whose
 screen was already moving when it was tapped.
+
+## Search for duplicates, 2026-12-29 16:35
+
+Before the two PRs: every upstream issue and PR (4,991: 243 PRs open, 1,913 merged, 761 closed unmerged), all their comments and
+reviews (21,661 texts), 700 discussions, the 30 branches, and the diffs of 304 of the 305 open and unmerged PRs in the same files
+(#4123's is too large for GitHub to show). `dupes-text.py`, `dupes-code.py`.
+
+- **1:** nobody names the feedback's stage count, upstream or in metal2vulkan. #4340 (a Mali-G615 tablet) is one more report of the crash.
+- **8:** nobody limits the queue. Nearest: #1554 (a fork's release, closed by its author) dropped late frames once queued; #5439
+  waits only while the display is hidden; #5636 (open) limits Metal command buffers, another queue.
 
 ## Prior work, to credit
 
