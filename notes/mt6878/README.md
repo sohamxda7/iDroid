@@ -111,6 +111,16 @@ queued, all shown, the last 200 to 300 ms late: smooth for a moment, then laggin
   120 Hz with a limit. #5412 proposes 60 Hz as the default and has no measurements yet.
 - **Reviewed** by a fresh reviewer: no deadlock found. Its points on wording, the contract document and test margins are in.
 
+**#5750, 2026-12-29:** all of upstream's checks pass, Docker included. The automated review passed all three stages. Its points,
+none acted on yet:
+
+- **Minor, and right:** a replaced eventless swap keeps its number, so `g_swap_done + kSwapsPending >= seq` counts it as waiting.
+  Two eventless swaps and then an evented one behind a slow picture hold `SwapEnd` a picture longer than needed. A fix has to count
+  what is really queued, with a test of that mix, and a new measurement.
+- `docs/contracts/gpu.md` should say that the limit is for swaps with events, once the host has shown a first picture.
+- The new test should check which surfaces were shown, and that the third call returns after the first picture and not after the second
+  it waits at most.
+
 ### 9 in detail: the GPU library's idle memory
 
 What started it: in `RH-3`, on the Home Screen, the phone swapped 4.7 GB out and 3.6 GB in with 970,000 major faults, and
