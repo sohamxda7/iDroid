@@ -24,9 +24,13 @@ static uint32_t memory(const VkPhysicalDeviceMemoryProperties* p, uint32_t bits,
     for (uint32_t i = 0; i < p->memoryTypeCount; i++) if ((bits >> i & 1) && (p->memoryTypes[i].propertyFlags & want) == want) return i;
     exit(1);
 }
-// kept_alpha [first format, last format, keep]: the formats drawn one after another in this process; keep: no object is freed between them.
+// kept_alpha [first format, last format, letters]: the formats drawn one after another in this process. What is not freed in between: v view, i image,
+// m memory, p pipeline, b buffer (keep: all of them). r: the command pool is reset after each draw, R: and releases its memory. o: render pass objects, not dynamic
+// rendering. Also prints how many views had a handle an earlier view of another format had.
 int main(int argc, char** argv) {
-    const int first = argc > 1 ? atoi(argv[1]) : 0, last = argc > 2 ? atoi(argv[2]) : 3, keep = argc > 3;
+    const int first = argc > 1 ? atoi(argv[1]) : 0, last = argc > 2 ? atoi(argv[2]) : 3, keep = argc > 3 && !strcmp(argv[3], "keep");
+    const char* how = argc > 3 && !keep ? argv[3] : ""; const int objects = !!strchr(how, 'o');
+    struct { VkImageView v; int f; } old[64]; int olds = 0, again = 0;
     VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_3};
     VkInstanceCreateInfo ici = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app};
     VkInstance inst; CHK(vkCreateInstance(&ici, NULL, &inst)); uint32_t n = 1; VkPhysicalDevice pd; vkEnumeratePhysicalDevices(inst, &n, &pd);
@@ -56,6 +60,16 @@ int main(int argc, char** argv) {
         VkDeviceMemory im, bm; CHK(vkAllocateMemory(d, &ai, NULL, &im)); CHK(vkBindImageMemory(d, img, im, 0));
         VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = img, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt[f].f, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
         VkImageView view; CHK(vkCreateImageView(d, &vi, NULL, &view));
+        for (int k = olds - 1; k >= 0; k--) if (old[k].v == view) { again += old[k].f != f; break; }
+        if (olds < 64) { old[olds].v = view; old[olds++].f = f; }
+        VkRenderPass rp = VK_NULL_HANDLE; VkFramebuffer fb = VK_NULL_HANDLE;
+        if (objects) {
+            VkAttachmentDescription ad = {.format = fmt[f].f, .samples = 1, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+                .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .initialLayout = VK_IMAGE_LAYOUT_GENERAL, .finalLayout = VK_IMAGE_LAYOUT_GENERAL};
+            VkAttachmentReference ar = {0, VK_IMAGE_LAYOUT_GENERAL}; VkSubpassDescription sd = {.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS, .colorAttachmentCount = 1, .pColorAttachments = &ar};
+            VkRenderPassCreateInfo rc = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, .attachmentCount = 1, .pAttachments = &ad, .subpassCount = 1, .pSubpasses = &sd}; CHK(vkCreateRenderPass(d, &rc, NULL, &rp));
+            VkFramebufferCreateInfo fc = {.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = rp, .attachmentCount = 1, .pAttachments = &view, .width = W, .height = H, .layers = 1}; CHK(vkCreateFramebuffer(d, &fc, NULL, &fb));
+        }
         VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = W * H * 8, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT}; VkBuffer buf; CHK(vkCreateBuffer(d, &bi, NULL, &buf));
         vkGetBufferMemoryRequirements(d, buf, &r); ai.allocationSize = r.size; ai.memoryTypeIndex = memory(&mp, r.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         CHK(vkAllocateMemory(d, &ai, NULL, &bm)); CHK(vkBindBufferMemory(d, buf, bm, 0));
@@ -70,7 +84,7 @@ int main(int argc, char** argv) {
         VkPipelineColorBlendAttachmentState at = {VK_TRUE, blend[b].s, blend[b].o, VK_BLEND_OP_ADD, VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ONE, VK_BLEND_OP_ADD, (VkColorComponentFlags)mask};
         VkPipelineColorBlendStateCreateInfo cb = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1, .pAttachments = &at};
         VkPipelineRenderingCreateInfo pr = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = 1, .pColorAttachmentFormats = &fmt[f].f};
-        VkGraphicsPipelineCreateInfo gi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &pr, .stageCount = 2, .pStages = st, .pVertexInputState = &vin, .pInputAssemblyState = &ia,
+        VkGraphicsPipelineCreateInfo gi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = objects ? NULL : &pr, .renderPass = rp, .stageCount = 2, .pStages = st, .pVertexInputState = &vin, .pInputAssemblyState = &ia,
             .pViewportState = &vps, .pRasterizationState = &rs, .pMultisampleState = &ms, .pColorBlendState = &cb, .layout = layout};
         VkPipeline pipe; CHK(vkCreateGraphicsPipelines(d, VK_NULL_HANDLE, 1, &gi, NULL, &pipe));
         VkCommandBufferAllocateInfo ca = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = pool, .commandBufferCount = 1}; VkCommandBuffer c; CHK(vkAllocateCommandBuffers(d, &ca, &c));
@@ -81,8 +95,11 @@ int main(int argc, char** argv) {
         VkRenderingAttachmentInfo ra = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
             .clearValue.color.float32 = {0.8f, 0.6f, 0.4f, 1.0f}};
         VkRenderingInfo ri = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {W, H}}, .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &ra};
-        vkCmdBeginRendering(c, &ri); vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
-        const float tint[4] = {0.5f, 0.5f, 0.5f, 0.5f}; vkCmdPushConstants(c, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 16, tint); vkCmdDraw(c, 3, 1, 0, 0); vkCmdEndRendering(c);
+        VkRenderPassBeginInfo rb = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = rp, .framebuffer = fb, .renderArea = {{0, 0}, {W, H}}, .clearValueCount = 1, .pClearValues = &ra.clearValue};
+        if (objects) vkCmdBeginRenderPass(c, &rb, VK_SUBPASS_CONTENTS_INLINE); else vkCmdBeginRendering(c, &ri);
+        vkCmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+        const float tint[4] = {0.5f, 0.5f, 0.5f, 0.5f}; vkCmdPushConstants(c, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 16, tint); vkCmdDraw(c, 3, 1, 0, 0);
+        if (objects) vkCmdEndRenderPass(c); else vkCmdEndRendering(c);
         m.oldLayout = VK_IMAGE_LAYOUT_GENERAL; vkCmdPipelineBarrier2(c, &dep);
         VkBufferImageCopy cp = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {W, H, 1}}; vkCmdCopyImageToBuffer(c, img, VK_IMAGE_LAYOUT_GENERAL, buf, 1, &cp); CHK(vkEndCommandBuffer(c));
         VkSubmitInfo su = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &c}; CHK(vkQueueSubmit(q, 1, &su, VK_NULL_HANDLE)); CHK(vkQueueWaitIdle(q));
@@ -95,8 +112,14 @@ int main(int argc, char** argv) {
         all++; bad += wrong;
         printf("%-8s %-8s %-8s mask %s: %.3f %.3f %.3f %.3f %s\n", fmt[f].name, form[s].name, blend[b].name, mask == 15 ? "RGBA" : "RGB ", g[0], g[1], g[2], g[3], wrong ? "WRONG" : "ok");
         vkUnmapMemory(d, bm); if (keep) continue;
-        vkDestroyPipeline(d, pipe, NULL); vkDestroyImageView(d, view, NULL); vkDestroyImage(d, img, NULL); vkFreeMemory(d, im, NULL); vkDestroyBuffer(d, buf, NULL); vkFreeMemory(d, bm, NULL);
+        if (objects) { vkDestroyFramebuffer(d, fb, NULL); vkDestroyRenderPass(d, rp, NULL); }
+        if (!strchr(how, 'p')) vkDestroyPipeline(d, pipe, NULL);
+        if (!strchr(how, 'v')) vkDestroyImageView(d, view, NULL);
+        if (!strchr(how, 'i')) vkDestroyImage(d, img, NULL);
+        if (!strchr(how, 'm')) vkFreeMemory(d, im, NULL);
+        if (!strchr(how, 'b')) { vkDestroyBuffer(d, buf, NULL); vkFreeMemory(d, bm, NULL); }
+        if (strchr(how, 'r') || strchr(how, 'R')) CHK(vkResetCommandPool(d, pool, strchr(how, 'R') ? VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT : 0));
     }
-    printf("%d of %d wrong\n", bad, all);
+    printf("%d of %d wrong, %d views with the handle of an earlier one of another format (%s)\n", bad, all, again, argc > 3 ? argv[3] : "all freed");
     return 0;
 }

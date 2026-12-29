@@ -253,8 +253,8 @@ Rows 0 to 229 are darkened to 3%, rows 230 to 279 to 48%, both flat. iOS means a
 | Run (`barq.sh`, `barfull.sh`) | Scrolled pictures with the bar |
 | --- | --- |
 | `G3-nobar`: `N8` with the GPU files of `4849c2e9` and our two GPU fixes, traced | 0 of 7 |
-| `N8`, `VK_EXT_rasterization_order_attachment_access` hidden | 5 of 5 |
-| `N8`, the feedback loop hidden | 5 of 5 |
+| `N8`, `VK_EXT_rasterization_order_attachment_access` hidden | 5 of 5, **not proven hidden**: the log has no device line |
+| `N8`, the feedback loop hidden | 5 of 5, the same; the feedback loop is off on this driver anyway |
 | `N9-newgpu`: `N8` with the GPU library of upstream `7a0ccd32` and our compute fix | 5 of 5 |
 
 - The steps drawn are the same in the clean and the broken build, so the new library carries one of them out differently.
@@ -268,6 +268,20 @@ Rows 0 to 229 are darkened to 3%, rows 230 to 279 to 48%, both flat. iOS means a
 **A fault of the driver found on the way (r44p1):** once an image is freed and one of another format is made, dynamic rendering treats the new
 one as the old format. `kept_alpha`: each format alone 0 of 12 wrong, all formats with nothing freed 0 of 48, with frees 36 of 48. Open:
 which object it hangs on, whether render pass objects have it, whether the probe is valid under the validation layers, and whether iDroid's library meets it.
+
+**Leading idea, not shown yet:** the two are one. The library notes that Arm's driver keeps something in the command pool for every distinct
+dynamic rendering, and that r54p3 tells image views apart by a number no later view gets (`record.rs`, `RENDERINGS_MAX`). If r44p1 goes by the view's handle,
+a new view at a freed one's handle is drawn as the old one's format, until the pool's memory is released, which the library does every 64 renderings.
+The bar's 586x152 target is made only while a list is scrolled. `next.sh` tests it:
+
+| Part | What it shows |
+| --- | --- |
+| `probe` | `kept_alpha` with one kind of object kept at a time, the pool reset or released, and render pass objects in place of dynamic rendering |
+| `views` | the bar with no view ever destroyed (`diag-shim.py`): gone if the idea is right |
+| `pools` | the bar with a pool's memory released at every reset: gone too if the pool is where it is kept |
+| `two`, `one`, `blur` | the bar with one kind of draw left out, should the idea be wrong |
+
+Every arm also logs how many views came at a handle an earlier view of another format had.
 
 ### The review point of the queue limit (8)
 

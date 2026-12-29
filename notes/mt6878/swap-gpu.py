@@ -8,6 +8,8 @@ strip = lab + r'\ndk\android-ndk-r29\toolchains\llvm\prebuilt\windows-x86_64\bin
 tools = lab + r'\sdk\build-tools\android-37.0'
 swap = {'libgpuhost.so': 'bin/gpu-host', 'libreims_vgpu.so': 'lib/libreims_vgpu.so',
         'libreims_vgpu_compile.so': 'bin/reims-vgpu-compile'}
+if os.path.exists(os.path.join(host, 'lib/libidroid_vulkan.so')):  # (a diagnostic shim)
+    swap['libidroid_vulkan.so'] = 'lib/libidroid_vulkan.so'
 with tempfile.TemporaryDirectory() as t:
     new = {}
     for name, src in swap.items():
