@@ -18,8 +18,8 @@ long session on this phone, with fixes that help other MediaTek phones.
 
 | # | Hypothesis | Base | Test | Result | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| 1 | r44p1 faults in `vkCreateComputePipelines` when the chained creation feedback has no stage entry | `4849c2e9` | `probes/compute_feedback.c`, 5 rounds, with and without a cache | count 0: SIGSEGV 10/10. No struct: right 10/10. Count 1: right 10/10. In iOS: 527 refused creates before, 0 after | **Fixed**, branch `gpu-compute-stage-feedback` |
-| 2 | r44p1 returns wrong pixels for `VK_EXT_shader_tile_image` colour reads, as r49p1 does | `4849c2e9` | `probes/mali_tile_image_repro.c`, one run of 3 cases | Kept objects, no cache: right. Shared cache: wrong. Freed objects, no cache: wrong. In iOS: black blocks before, none after | **Fixed**, branch `gpu-mali-r44p1-tile-image`; the GPU cost is still to measure |
+| 1 | r44p1 faults in `vkCreateComputePipelines` when the chained creation feedback has no stage entry | `4849c2e9` | `probes/compute_feedback.c`, 5 rounds, with and without a cache | count 0: SIGSEGV 10/10. No struct: right 10/10. Count 1: right 10/10. In iOS: 527 refused creates before, 0 after | **Fixed** (still needed on `cbbd0319`, moved there), branch `gpu-compute-stage-feedback` |
+| 2 | r44p1 returns wrong pixels for `VK_EXT_shader_tile_image` colour reads, as r49p1 does | `4849c2e9` | `probes/mali_tile_image_repro.c`, one run of 3 cases | Kept objects, no cache: right. Shared cache: wrong. Freed objects, no cache: wrong. In iOS: black blocks before, none after | **Retired**: metal2vulkan #150, in upstream since `356c5014` (#5674), turns the reads off on every Arm driver. Before that: fixed, branch `gpu-mali-r44p1-tile-image`; the GPU cost is still to measure |
 | 3 | PAuth traps in Safari's JIT memory cost over 2% of a core | `4849c2e9` | `probes/trapcost.c` gives the floor of one trap | A55: 3.8 us. A78: 1.0 us | Open: needs trap counts from Safari |
 | 4 | First use of a compute shader stalls frames | | After 1 | | Open |
 | 5 | Severe memory pressure kills several services in one pass and fps drops with it | | Baseline, jetsam lines | | Open |
@@ -84,6 +84,23 @@ and main; 15 not looked at). A kernel without CONFIG_UCLAMP_TASK answers a limit
 
 **What the lag is not:** ikernel's own code is 2% of Settings' main thread (`simpleperf`, 16390 samples); the rest is
 iOS's. Swapping makes single pauses worse, but the pauses also come with next to none of it.
+
+### Rules for touching the phone
+
+It is somebody's phone. On 2026-12-29 at 11:51:36 a message banner slid over iDroid's Back button, a scripted
+`input tap` opened it, and eight more taps landed in that app. Nothing was sent. Since then:
+
+- `probes/UidTap.java` gives the touches: Android's dispatcher refuses them unless a window of iDroid's is on top
+  (checked with another app's user id: refused). Never `input tap`.
+- `lag.sh` ends as INVALID when a touch is refused or iDroid is not in front; `arm.sh` does not take the screen back.
+- `arm.sh` goes on only once Settings runs. Before that, runs that typed into Spotlight or opened Wallet passed as data.
+
+`probes/iostap.c` sends touches to iOS alone, through ikernel's panel link. One connection a tap lost 3 taps of 4: the
+sender has to stay connected and say when each touch happened ('IDTM'), as the app does. Then 6 of 6, at the same
+frame rate as Android's touches (33 and 35 fps).
+
+**Invalid:** the first series of 2026-12-29 (11:40 to 11:53), for the reasons above, and `check-1` (85 fps), whose
+screen was already moving when it was tapped.
 
 ## Prior work, to credit
 

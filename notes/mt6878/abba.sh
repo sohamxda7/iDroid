@@ -7,5 +7,5 @@ for a in "$@"; do
     warm) args= ;; renew) args= ;; old) args="--env IDROID_TEST_NO_RENEW=1" ;;
     noapps) args="--env IDROID_TEST_NO_APPS=1" ;; off) args=--no-frame-hint ;;
   esac
-  echo "=== $a round $R $(date +%T)"; bash "$W/arm.sh" "$a$R" $args
+  echo "=== $a round $R $(date +%T)"; bash "$W/arm.sh" "$a$R" $args || { echo "series stopped at $a round $R"; exit 1; }
 done
