@@ -33,6 +33,7 @@ In the scripts, `$LAB` is the working folder beside the checkout (builds, logs, 
 | 11 | True Tone turns the screen orange on a phone without a colour sensor | `cbbd0319` | `tint.sh`: a white spot beside the light sensor | 4 to 5 lux: white in 40 of 40 samples. Orange seen in runs without a reading beside them; the sensor often says 0, and then the light sent to iOS has no colour | **Cause found**, see 13: at 0 lux the light sent has no colour, and the matrix turns warm. No fix written |
 | 12 | The 0.55 s before a page opens is spent on instruction-TLB misses | `e0f0716f` | `blocks.py`, `probes/codehuge.c`, a prototype | The thread is at 100% of an A78 at full clock, in iOS's own code | Open: probe and prototype next |
 | 13 | A change of the room's light makes iOS redraw a still screen at full rate for seconds | `cbbd0319` | `spells.py`, `busylux.py` over old logs; `light.sh`: light sent to iOS on a still page | Old logs: 76 of 465 s at rest were spent drawing at 60 a second or more, 6 to 7 ms of GPU a frame | **Confirmed**: any clear change starts 5 to 8 s of about 100 frames a second; a steady light, 1 a second. No fix written |
+| 14 | A black bar covers the top 303 rows of any scrolled list | `cbbd0319`, `e0f0716f` | `bar.sh`, `topbar.py`: the same scroll on six builds | Bar in every scrolled picture since upstream's library update (#5674), with and without fix 1; none with the GPU files of `4849c2e9` | **Upstream regression**, cause open |
 
 ### 2 in detail: two separate faults, and a dead end
 
@@ -224,6 +225,39 @@ Never push `v*` tags to the fork for this: they start its release job.
 Reviewed too: a renewal that does not help is now the last one, and a launch boost's session is left alone. **Still open:**
 whether it earns its place. Runs differ too much (held down 47% and 6% before; 0, 0, 2, 5, 0, 12, 0% after), and no
 gain in fps is shown. Not to be proposed on these numbers.
+
+### 14 in detail: the black bar over a scrolled list
+
+Reported by the user at 18:40 on 2026-12-29. Settings' main list, scrolled; one boot a build, 5 scrolled pictures each, 1 unscrolled.
+Rows 0 to 229 are darkened to 3%, rows 230 to 279 to 48%, both flat. iOS means a light tint there: 253 instead of 243.
+
+| Build | Scrolled pictures with the bar |
+| --- | --- |
+| `N8-count` (`e0f0716f` native parts, our three fixes) | 5 of 5, twice |
+| `NF8-nocompute` (the same without fix 1) | 5 of 5; 228 compute creates faulted, 0 with the fix |
+| `N4-fixes` (`cbbd0319`) | 5 of 5 |
+| `G2-oldbundle` (`N8` with the Metal bundle of `4849c2e9`) | 5 of 5 |
+| `G1-oldgpu` (`N8` with bundle, host and library of `4849c2e9`) | **0 of 5** |
+
+- So it is in the host's library, and came between `4849c2e9` and `cbbd0319`: #5223, #5674 or #5689. Only #5674 moved the library, by 1,809
+  commits of metal2vulkan. No older run of ours scrolled a list on it, which is why it was not seen before.
+- Not the user's settings: no accessibility preference is set, and the file is older than the last clean pictures.
+- `--trace-draws`: only a scrolled frame has a pass into an RGBA16Float target of 586x152 (`variable_blur_frag_lph`, then two
+  untextured `fixed_frag_lph_cph`), laid over the top 303 rows afterwards. The factors above are what two tints leave when their
+  alpha is right and their colour is black. That is a reading of the numbers, not yet shown.
+- Next: hide `VK_EXT_rasterization_order_attachment_access`, then the feedback loop (`barq.sh`); trace the clean build; compare the shaders of both.
+- The phone reached 42 C after seven boots in 40 minutes, and the runs were stopped.
+
+### The review point of the queue limit (8)
+
+A queued eventless swap that a newer one replaces was still counted as waiting. Fixed, with a gated test that fails without it (737 ok, 1 failed)
+and passes with it (738, three times). On the phone, one boot each, two runs, ms behind iOS: back 19 and 17 before, 21 and 19 after; open 16 and
+18 before, 18 and 18 after. The fork's Test workflow passes on `849be99e`. Still to do: the 134 host tests on the phone, then push.
+
+### 13, continued: light during use
+
+One run each in one boot (`lightuse.sh`), cut short: with the light changing every 2.5 s, back 18 ms and open 17 ms behind, as with a steady light (18, 17), but
+backboardd took 298 ms of the GPU a second instead of 187. For 0 lux a floor of 0.01 is drafted (`als-dark-colour`, local), not yet tried on the phone.
 
 ### Rules for touching the phone
 

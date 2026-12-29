@@ -5,7 +5,7 @@
 set -u
 : "${ANDROID_SERIAL:?}"; export MSYS_NO_PATHCONV=1
 O=$1; shift; mkdir -p "$O"; : > "$O/steps.in"
-for s in "$@"; do set -- $s; if [ "$1" = - ]; then echo "wait $2"; else awk -v y="$1" -v s="$2" 'BEGIN { x = 0.3127; z = 0.3290; printf "light %.4f %.4f %.4f %s\n", x / z * y, y, (1 - x - z) / z * y, s }'; fi; done > "$O/steps.in"
+for s in "$@"; do set -- $s; if [ "$1" = - ]; then echo "wait $2"; else awk -v y="$1" -v s="$2" 'BEGIN { x = 0.3127; z = 0.3290; printf "light %.6f %.6f %.6f %s\n", x / z * y, y, (1 - x - z) / z * y, s }'; fi; done > "$O/steps.in"
 adb push -q "$(cygpath -w "$O/steps.in")" /data/local/tmp/idroid-probes/steps.in >/dev/null
 timeout 100 adb shell 'cd /data/local/tmp/idroid-probes; dumpsys window | grep mCurrentFocus | grep -q dev.idroid.panel || { echo "INVALID: iDroid is not in front"; exit 1; }
 S=files/panel.sock
