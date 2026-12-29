@@ -248,6 +248,13 @@ Rows 0 to 229 are darkened to 3%, rows 230 to 279 to 48%, both flat. iOS means a
 - Next: hide `VK_EXT_rasterization_order_attachment_access`, then the feedback loop (`barq.sh`); trace the clean build; compare the shaders of both.
 - The phone reached 42 C after seven boots in 40 minutes, and the runs were stopped.
 
+### Where to go on (end of 2026-12-29)
+
+- Both pull requests are open and mergeable: `swap-queue-limit` at `6cf329d1` (one commit; the fork's Test workflow passes) and `gpu-compute-stage-feedback`
+  at `c5cf6d2f`. Upstream's own checks were still running on both at the end of the day. The review of the final `6cf329d1` had not come yet.
+- First on the phone: `next.sh probe views pools two one` (the bar), then `next.sh tests lag back` (the queue limit, and the clean build put back). Ask first.
+- A zero-lux draft is on the fork's branch `als-dark-colour`, not tried on the phone.
+
 ### 14, continued: what the evening of 2026-12-29 ruled out
 
 | Run (`barq.sh`, `barfull.sh`) | Scrolled pictures with the bar |
@@ -292,7 +299,7 @@ and passes with it (738, three times). On the phone, one boot each, two runs, ms
 The next review found a second point, ours: a replaced swap gave its number back, so on a hidden display two callers could wait for numbers of which only one came,
 and the other waited out its two seconds. Numbers only go up again, and what waits is counted in the queue itself (`0e43a969`). The new hidden-display
 check passes 3 of 3 under qemu and fails with the kernel file of `849be99e` (29 checks unrelated to swaps fail under qemu either way). The 134 host tests
-passed on the phone on `849be99e`; to be repeated, with the timings, on `0e43a969` (`next.sh tests lag`).
+passed on the phone on `849be99e`; to be repeated, with the timings, on the final `6cf329d1` (`next.sh tests lag`).
 
 The compute fix was rebased twice over upstream's additions to the same list (now `c5cf6d2f`, 116 patches, round trip clean, `resync.sh`).
 Upstream's phone display is now Auto by default: 2x and 60 Hz on a phone of this class. Everything above was measured at 120 Hz, so measure again with it.
