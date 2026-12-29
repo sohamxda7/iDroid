@@ -20,6 +20,9 @@ final class AmbientLight implements SensorEventListener {
     private static final String TAG = "iDroidLight";
     private static final int FASTEST_US = 50_000;
     private static final float DAYLIGHT_K = 6504;
+    // The least light sent. A sensor may say 0 in the dark, and an XYZ of 0, 0, 0 has no colour:
+    // True Tone turned the screen orange for it.
+    private static final float DARK_LUX = 0.01f;
     // Colour sensors by their vendor's type names, the first the phone has. Xiaomi's stream
     // reports every 100 ms; its on-change twin can stay silent for minutes while the light moves.
     private static final String[] CCT_TYPES = {"xiaomi.sensor.front_cct_strm", "xiaomi.sensor.front_cct"};
@@ -101,7 +104,7 @@ final class AmbientLight implements SensorEventListener {
             if (lastLux < 0) return null;
         } else {
             if (!Float.isFinite(value)) return null;
-            lastLux = Math.max(0, value);
+            lastLux = Math.max(DARK_LUX, value);
         }
         float[] xy = chromaticity(lastKelvin);
         float y = lastLux;

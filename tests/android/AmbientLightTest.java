@@ -145,9 +145,13 @@ public final class AmbientLightTest {
             float[] afterBad = al.updateSample(true, 3000f);
             check(afterBad != null && close(afterBad[1], 420f), "non-finite lux must not corrupt lastLux");
 
-            // Negative finite lux still clamps to 0.
-            float[] neg = al.updateSample(false, -5f);
-            check(neg != null && close(neg[1], 0f), "negative finite lux must clamp to 0");
+            // The dark still has a colour: 0 (and negative) lux is sent as a trace of the same light.
+            for (float none : new float[] {0f, -5f}) {
+                float[] dark = al.updateSample(false, none);
+                check(dark != null && dark[1] > 0f && dark[1] < 0.05f, "no lux must be sent as a trace of light");
+                check(close(dark[0] / dark[1], lit[0] / lit[1]) && close(dark[2] / dark[1], lit[2] / lit[1]),
+                        "the dark must keep the light's colour");
+            }
 
             // off() must drop queued events and clear both lastLux and lastKelvin.
             al.updateSample(false, 250f);
