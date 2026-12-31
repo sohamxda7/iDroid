@@ -37,6 +37,8 @@ In the scripts, `$LAB` is the working folder beside the checkout (builds, logs, 
 | 15 | The host tells the power service only the last step of a frame, so the compositor is throttled and Home settles at 30 fps | `666fa2a1` | `tour2.sh` with `scenes/home.txt`, `swapcpu.py`, `motion.py`, four modes in one boot (`diag-both.py`) | Still 30 fps with the compositor's CPU time reported, and with the fast cores at 1.5 to 1.9 GHz; the compositor uses a sixth of a core. Pictures taken after a swipe differ only in the page dots turning into Search, which iOS animates at 30 a second. The page itself moves and settles at 60 | **Refuted**: nothing to fix. "Missed" in `tour.py` counts such animations; use `motion.py` |
 | 16 | Settings, Apps shows nothing for over 2 s after the tap | `666fa2a1` | `tour.sh` with `scenes/settings.txt` | No frame within 2 s in 16 of 17 tries, one frame in the other, whatever the hint does; the app's main thread is idle meanwhile | Open: something else is waited for |
 | 17 | Page changes in Settings miss 20 to 50% of refreshes, mostly because iOS gives its frame late | `666fa2a1` | `motion.py` over `p15-settings` | Scrolls: iOS late for 3 to 9% of refreshes. Page changes: 14 to 50%, and a few to 20 points more on the way to the screen | Open: the next one to look into |
+| 18 | Maps runs at about 28 frames a second while it is dragged | `666fa2a1` | `play.sh`, `heavy2` | 19 to 41 in single arms, the fast cores at 2.0 to 2.5 GHz, 5 W; some 280 draws a pass | Open: next. CPU or GPU not told apart yet |
+| 19 | The service holds the host's own threads down too, and late pictures in the App Library come from the host | `666fa2a1` | `clamp`, `motion.py` | Not looked into yet | Open |
 
 ### 6 in detail: how to lift the limit (2026-12-31, v0.15.1 = `666fa2a1`)
 
@@ -98,6 +100,35 @@ needs no timer, and parking on top adds nothing that shows. Going back is mixed:
 - **What it gives up:** upstream put the apps' threads under the hint in #2618, measured on a Pixel 9 (first frame of a
   scroll after 121 ms, not 142), and #3871 counts their work for games. So they may leave only where the service is seen
   holding one down, and Home swipes and a heavy app have to be measured without them.
+
+**The change that is proposed: no session of iOS's threads at all once the service holds one down** (`0c62f4a2`, fork branch
+`frame-hint-limited-apps`). A reviewer who had not seen the conclusions asked for that arm. `diag-apps.py`, `n15`, one boot,
+four samples each, modes 0 2 3 3 2 0 0 2 3 3 2 0. 0 is upstream, 2 the compositor's thread alone, 3 no session of iOS's:
+
+| Median (range) | 0 | 2 | 3 |
+| --- | --- | --- | --- |
+| Accessibility opens after | 960 ms (718 to 1019) | 523 ms | 582 ms (489 to 650) |
+| General opens after | 1001 ms (525 to 1200) | 556 ms | 548 ms (543 to 570) |
+| Battery opens after | 782 ms (700 to 833) | 564 ms | 501 ms (469 to 563) |
+| App Library scrolls, refreshes missed | 22.4% | 16.5% | 8.0% |
+| To the App Library, missed | 44.9% | 43.4% | 36.1% |
+| Today View, missed | 28.3% | 20.0% | 14.7% |
+| Going back, three pages, missed | 41.8, 28.3, 27.8% | 31.0, 35.1, 31.5% | 35.1, 36.9, 38.7% |
+
+- **The same in `a15c`** (modes 0 and 2, four each): 775 to 1251 ms against 453 to 587, 1012 to 1170 against 547 to 564, 669
+  to 1165 against 525 to 563. No overlap on any page.
+- **Going back is no better:** the longest standstill is shorter, but as many refreshes are missed or more.
+- **Limits on Home** (`a15-home`): SpringBoard's main thread was held down for 69% of its busy time in mode 0, 0% in mode 2;
+  the compositor's thread for about 70% in both.
+- **Power** (`power.sh`, scrolls with pauses, on battery, eight arms each over two boots, modes 0 and 2): medians 2.89 and
+  2.88 W. Mode 3 only in Maps.
+- **A heavy app, Maps, used by hand** (`play.sh`, `heavy2`, four arms of 9 s each): 27.6, 28.3 and 28.8 frames a second in
+  modes 0, 2 and 3, single arms 19 to 41. No difference to see, and no loss.
+- **No thread stays slow:** of 1918 threads none kept a limit outside a session.
+- **Not measured:** 120 Hz, a game, other phones, a long session.
+- **Runs cut by a banner:** `a15-pages`, `a15b-pages` (one opening of 1339 ms in mode 2, at a load of 30 and with Android
+  reporting low memory). `heavy1` recorded a still screen. `tour.sh` now waits for a banner to go and carries on.
+
 - **Invalid: `d15-mix`.** Its scenes went Home and then tapped where Settings' icons had been. See the rules below.
 
 ### 2 in detail: two separate faults, and a dead end

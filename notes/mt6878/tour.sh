@@ -21,5 +21,9 @@ play() { while read -r n s how cmd; do [ -n "$n" ] || continue; front || { echo 
  [ "$n" = - ] || dumpsys SurfaceFlinger --latency-clear "$L" >/dev/null
  if [ "$how" = ios ]; then AT=$(run-as dev.idroid.panel sh -c "echo $cmd | files/dev/iostap files/panel.sock" </dev/null); else echo "$cmd" >&8; read -r AT <&9; [ "$AT" != refused ] && [ -n "$AT" ] || { echo lost > lost; return 1; }; fi
  sleep $s; [ "$n" = - ] || { echo "== $n $AT $1"; dumpsys SurfaceFlinger --latency "$L" </dev/null; }; done < scenes; }
-k=1; while [ $k -le $N ]; do for m in $M; do run-as dev.idroid.panel sh -c "echo $m > files/swaps-ahead"; [ $TAPS = 0 ] || sh ../onlist.sh || { echo elsewhere > lost; break 2; }; play $m || break 2; [ -n "${SHOT:-}" ] || screencap -p end-$k-$m.png; done; k=$((k+1)); done > frames
-run-as dev.idroid.panel rm -f files/swaps-ahead; run-as dev.idroid.panel pkill -x clamp; exec 8>&-; [ ! -e lost ] || echo "INVALID: $(cat lost)"; echo done' | tee "$O/tour.txt"
+# A banner over iDroid makes Android refuse the touch. Then, with iDroid in front and a file that cannot leave Settings: wait, scroll up, go back once.
+t() { echo "$*" >&8; read -r AT <&9; [ "$AT" != refused ] && [ -n "$AT" ] && sleep 1.2; }
+recover() { [ $TAPS != 0 ] || return 1; for i in 1 2 3; do sleep 7; front || return 1; t swipe 540 700 540 2100 0.12 && t swipe 540 700 540 2100 0.12 || continue
+ sh ../onlist.sh && { rm -f lost; echo x >> recovered; return 0; }; t tap 105 190 && sleep 1 && t swipe 540 700 540 2100 0.12 || continue; sh ../onlist.sh && { rm -f lost; echo x >> recovered; return 0; }; done; return 1; }
+k=1; while [ $k -le $N ]; do for m in $M; do run-as dev.idroid.panel sh -c "echo $m > files/swaps-ahead"; [ $TAPS = 0 ] || sh ../onlist.sh || { echo elsewhere > lost; break 2; }; play $m || recover || break 2; [ -n "${SHOT:-}" ] || screencap -p end-$k-$m.png; done; k=$((k+1)); done > frames
+run-as dev.idroid.panel rm -f files/swaps-ahead; run-as dev.idroid.panel pkill -x clamp; exec 8>&-; [ ! -e recovered ] || echo "arms cut by a banner: $(grep -c x recovered)"; [ ! -e lost ] || echo "INVALID: $(cat lost)"; echo done' | tee "$O/tour.txt"
