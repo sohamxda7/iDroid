@@ -101,7 +101,7 @@ needs no timer, and parking on top adds nothing that shows. Going back is mixed:
   scroll after 121 ms, not 142), and #3871 counts their work for games. So they may leave only where the service is seen
   holding one down, and Home swipes and a heavy app have to be measured without them.
 
-**The change that is proposed: no session of iOS's threads at all once the service holds one down** (`0c62f4a2`, fork branch
+**The change that is proposed: no session of iOS's threads at all once the service holds one down** (`d64776e5`, fork branch
 `frame-hint-limited-apps`). A reviewer who had not seen the conclusions asked for that arm. `diag-apps.py`, `n15`, one boot,
 four samples each, modes 0 2 3 3 2 0 0 2 3 3 2 0. 0 is upstream, 2 the compositor's thread alone, 3 no session of iOS's:
 
@@ -125,7 +125,11 @@ four samples each, modes 0 2 3 3 2 0 0 2 3 3 2 0. 0 is upstream, 2 the composito
 - **A heavy app, Maps, used by hand** (`play.sh`, `heavy2`, four arms of 9 s each): 27.6, 28.3 and 28.8 frames a second in
   modes 0, 2 and 3, single arms 19 to 41. No difference to see, and no loss.
 - **No thread stays slow:** of 1918 threads none kept a limit outside a session.
-- **Not measured:** 120 Hz, a game, other phones, a long session.
+- **The final build on the phone:** it closed the session by itself and Settings was never held down. Right after iOS had started
+  pages still opened in 795 to 1225 ms, then in 855, 646 and 547, then 571 (`final-pages`, `final2-pages`, both cut short).
+- **Two reviews** of the code: the second could not refute it. `mut.sh`: each part taken out makes a test fail.
+- **Not measured:** 120 Hz, a game, other phones, a long session, power with no session of iOS's outside Maps.
+- **Next:** `pr-frame-hint.md` has the draft and what is open before it can be posted.
 - **Runs cut by a banner:** `a15-pages`, `a15b-pages` (one opening of 1339 ms in mode 2, at a load of 30 and with Android
   reporting low memory). `heavy1` recorded a still screen. `tour.sh` now waits for a banner to go and carries on.
 
