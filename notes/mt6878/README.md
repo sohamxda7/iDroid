@@ -141,8 +141,10 @@ four samples each, modes 0 2 3 3 2 0 0 2 3 3 2 0. 0 is upstream, 2 the composito
 - **Proposed 2027-01-01 as #6297** (`2eb2c3aa`), Test and APK green on the fork, guest tests included. Its text: `pr-frame-hint.md`.
 - **The automated review of #6297 passed it,** with one minor point, which is right: `held_down_since_` is one time for all threads, so two
   different threads, each held down at one read only, close the session too. No difference on this phone, whose service gives every
-  thread of a session the same limit. The owner leaves it to the maintainer: no change and no reply. The fix, if it is asked for: the
-  first low read per thread, dropped when the thread recovers or leaves, and a test with the limited thread changing between reads.
+  thread of a session the same limit. The owner first left it to the maintainer, then asked for the fix: `737558c1` on fork branch
+  `ci/frame-hint-limited-apps`, one low read per thread, dropped when the thread recovers or leaves. Replaying the limits recorded in
+  `f16`, `n15` and `a15-home` (three threads), both versions act at the same moment: the limits are the same on all three in 92 to 99%
+  of the samples. It goes to #6297 once CI and `quickcheck.sh` on the phone pass; until then the pull request keeps `2eb2c3aa`.
 - **Runs cut by a banner:** `a15-pages`, `a15b-pages` (one opening of 1339 ms in mode 2, at a load of 30 and with Android
   reporting low memory). `heavy1` recorded a still screen. `tour.sh` now waits for a banner to go and carries on.
 
