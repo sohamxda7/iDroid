@@ -151,6 +151,8 @@ four samples each, modes 0 2 3 3 2 0 0 2 3 3 2 0. 0 is upstream, 2 the composito
   reused within two seconds by another thread of iOS's, also held down, takes over the old time. True, but it needs both at once, and a
   service that holds the new thread down too would close the session two seconds later anyway. Not changed. If it is asked for: forget
   the time where `add_guest()` sees a new name for an id, leave renamed ids out before the check, and test a changed name.
+- **State on 2027-01-01:** all 8 checks that ran on #6297 pass, GitHub shows no conflict, the review label is `pass`. The owner agreed to
+  leave the reused id as it is. Open: the maintainer's decision. Next: row 18, Maps at about 28 fps.
 - **Runs cut by a banner:** `a15-pages`, `a15b-pages` (one opening of 1339 ms in mode 2, at a load of 30 and with Android
   reporting low memory). `heavy1` recorded a still screen. `tour.sh` now waits for a banner to go and carries on.
 

@@ -1,9 +1,10 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
+echo "blocked: this script taps through Android and can reach other apps: move it to c/iostap.c first"; exit 1
 # nav.sh OUTDIR: from Settings' main list, open Accessibility and go back 6 times, recording when each
 # frame reached the screen; then report the gaps a person would feel.
 set -u
-: "${ANDROID_SERIAL:?set it to the phone}"; export ANDROID_SERIAL MSYS_NO_PATHCONV=1
+: "${ANDROID_SERIAL:?}"; export ANDROID_SERIAL MSYS_NO_PATHCONV=1
 O=$1; mkdir -p "$O"
 timeout 100 adb shell 'dumpsys window | grep mCurrentFocus | grep -q dev.idroid.panel || { echo "iDroid is not in front"; exit 1; }
 L=$(dumpsys SurfaceFlinger --list | grep -oE "iDroid panel#[0-9]+" | head -1); echo "layer $L"
