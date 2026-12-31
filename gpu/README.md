@@ -473,6 +473,11 @@ under the hint too, in a second session (`the frame hint: a session of iOS's N t
 names the thread that gives the compositor's swaps and the main thread of each process spawned as
 an app (`kFrameThread`).
 
+A power service may also hold a session's threads down (`uclamp.max` in `/proc/<tid>/sched`) while
+frames finish early, and leave them so for a second or two after the last frame, when the next tap
+comes. Where a thread is still limited 250 ms after the last frame, the host has the limit lifted
+until the next one, and says so once in its log (`threads were left limited after the last frame`).
+
 An app's main thread can spend most of a refresh preparing a frame that the
 host then copies quickly. The guest session reports the larger of the host's
 duration and the CPU time of the busiest participating app main thread

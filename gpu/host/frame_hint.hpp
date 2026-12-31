@@ -85,6 +85,17 @@
 // keeps the old session without retrying that reporter each scan. API 34 can update a live
 // session with setThreads. API 33 needs a new session.
 //
+// A power HAL may also hold a session's threads down. MediaTek's lowers their uclamp.max while
+// frames finish early, and leaves it there for 1.2 to 2 s after the last report. A tap comes just
+// then: with a 60 Hz target, an app on an MT6878 (Android 16) worked out its next page at about
+// 1 GHz of 2.5 (**measured** 2026-12-31). So once frames have stopped for kIdleGapNs and a thread is
+// still limited, each session is parked: its list becomes the calling thread alone, one short
+// frame is reported for that, and kParkNs later the list is set back (lift_idle_limit). That HAL
+// lifts the limit from the threads that left when it takes the report, and limits them again at
+// the next frame. A report of a long frame lifts the limit too, but puts a floor under every
+// thread for as long; setThreads with the same threads does nothing; and of a session closed for a
+// new one that HAL may drop both.
+//
 // Some phones' power HALs have no hint sessions at all. Their service reports a preferred
 // update rate of -1 and refuses every session from every process, the foreground app's
 // included (a Galaxy S21 Ultra, SM-G998B, Android 15: `dumpsys performance_hint` shows
@@ -276,6 +287,8 @@ class FrameHint {
     // A guest thread's name, false where the thread is gone: one that is gone or now another's
     // leaves the guest's session.
     bool (*guest_comm)(int32_t tid, char (&comm)[64]) = nullptr;
+    // Whether a thread's uclamp.max holds it down.
+    bool (*limited)(int32_t tid) = nullptr;
     GuestWork::Read guest_runtime = nullptr;  // empty for swap-to-picture reports alone
     CreateSession create = nullptr;
     UpdateTarget update_target = nullptr;
@@ -334,10 +347,11 @@ class FrameHint {
   // frame the window drew (`drawn`), or the elapsed time until the present wait timed out. Both
   // durations reach the hint service; only confirmed draws are logged as swap-to-picture times.
   // Nothing for a time of none, or one a second or more (a guest that stood still, not a frame).
-  void report(int64_t actual_ns, int64_t period_ns, bool drawn = true, bool placement_scans = false) {
-    if (actual_ns <= 0 || period_ns <= 0 || actual_ns >= kSecondNs) return;
+  // True for the first report since frames last stopped: lift_idle_limit is due in kIdleGapNs.
+  bool report(int64_t actual_ns, int64_t period_ns, bool drawn = true, bool placement_scans = false) {
+    if (actual_ns <= 0 || period_ns <= 0 || actual_ns >= kSecondNs) return false;
     std::lock_guard<std::mutex> hold(lock_);
-    if (unsupported_ || !load()) return;
+    if (unsupported_ || !load()) return false;
     const int64_t now = seams_.now();
     const int64_t effective_target = (period_ns * 3) / 4;
     // Record the panel-derived target before session creation so APerformanceHint_createSession
@@ -365,7 +379,7 @@ class FrameHint {
         update_threads(now, std::move(ids), pending_.empty() ? nullptr : pending_.data());
       }
     }
-    if (unsupported_) return;
+    if (unsupported_) return false;
     // iOS's threads keep a clock of their own: this process's, once due, can wait frames on end
     // for a placement scan's snapshot, and theirs are not read again at each of those frames.
     if (guests_changed_ || guests_at_ < 0 || now - guests_at_ >= kThreadRefreshNs) {
@@ -376,7 +390,7 @@ class FrameHint {
         launch_floor_until_ = 0;
       }
     }
-    if (!session_ && !guest_session_) return;
+    if (!session_ && !guest_session_) return false;
     if (session_ && effective_target != target_ns_ && seams_.update_target(session_, effective_target) == 0)
       target_ns_ = effective_target;
     if (guest_session_ && effective_target != guest_target_ns_ &&
@@ -425,6 +439,25 @@ class FrameHint {
     send(session_, reported_ns);
     if (send(guest_session_, guest_ns) && seams_.guest_runtime) ++guest_errors_;
     note(now, actual_ns, drawn);
+    return !std::exchange(idle_check_due_, true);
+  }
+
+  // Once neither a frame nor a launch boost has been reported for kIdleGapNs, lifts the limits the
+  // service left on the sessions' threads (see the header), in two calls. Returns the time until
+  // the next call, 0 for not before a report asks for it.
+  int64_t lift_idle_limit() {
+    std::lock_guard<std::mutex> hold(lock_);
+    const bool parked = std::exchange(parked_, false);
+    if (parked) unpark();
+    const int64_t left = std::max(last_report_at_, last_launch_boost_at_) + kIdleGapNs - seams_.now();
+    if (left > 0) return left;
+    if (!parked && seams_.set_threads &&
+        (any_limited(session_, tids_) || any_limited(guest_session_, guest_tids_))) {
+      park();
+      return kParkNs;
+    }
+    idle_check_due_ = false;
+    return 0;
   }
 
   // A thread of iOS's that carries the frame (kFrameThread), `compositor` where it is the one
@@ -490,10 +523,29 @@ class FrameHint {
     if (seams_.report(guest_session_, boost_ns) && seams_.guest_runtime) ++guest_errors_;
   }
 
+  static constexpr int64_t kIdleGapNs = 250000000;
+  // The report is oneway: with the list set back at once, 26 of 60 tries left threads limited,
+  // with it set back 5 ms later none.
+  static constexpr int64_t kParkNs = 20000000;
+
+  // Whether uclamp.max holds any thread, of this process or not, below the full 1024. A kernel
+  // without utilization clamps answers 0 or a shorter structure.
+  static bool thread_limited(int32_t tid) {
+    struct {  // struct sched_attr, up to its second version
+      uint32_t size, policy;
+      uint64_t flags;
+      int32_t nice;
+      uint32_t priority;
+      uint64_t runtime, deadline, period;
+      uint32_t util_min, util_max;
+    } attr = {};
+    return syscall(SYS_sched_getattr, tid, &attr, sizeof attr, 0) == 0 && attr.size >= sizeof attr &&
+           attr.util_max > 0 && attr.util_max < 1024;
+  }
+
  private:
   static constexpr int64_t kSecondNs = 1000000000;
   static constexpr int64_t kThreadRefreshNs = 2 * kSecondNs;
-  static constexpr int64_t kIdleGapNs = 250000000;
   static constexpr int64_t kLaunchBoostCooldownNs = 100000000;
   // Bridge the initial 50 ms GuestWork scan + one frame pair so short compositor swaps
   // during SpringBoard's zoom animation do not immediately pull ADPF headroom back down.
@@ -539,6 +591,7 @@ class FrameHint {
     if (proc_threads && !seams_.thread_ticks) seams_.thread_ticks = &FrameHint::proc_thread_ticks;
     if (live_proc_threads && !seams_.thread_alive) seams_.thread_alive = &FrameHint::proc_thread_alive;
     if (!seams_.guest_comm) seams_.guest_comm = &FrameHint::any_thread_comm;
+    if (!seams_.limited) seams_.limited = &FrameHint::thread_limited;
   }
 
   static int64_t now_ns() {
@@ -1047,6 +1100,33 @@ class FrameHint {
     return true;
   }
 
+  bool any_limited(void* session, const std::vector<int32_t>& tids) const {
+    return session && std::any_of(tids.begin(), tids.end(), seams_.limited);
+  }
+
+  void park() {
+    parked_ = true;
+    const int32_t self = seams_.self();
+    for (void* session : {session_, guest_session_})
+      if (session && seams_.set_threads(session, &self, 1) == 0) seams_.report(session, kSecondNs / 1000);
+    if (!std::exchange(limit_said_, true))
+      say_("the frame hint: threads were left limited after the last frame: lifted");
+  }
+
+  // A list the service now refuses (one of its threads is gone) is read anew at the next frame.
+  void unpark() {
+    if (session_ && seams_.set_threads(session_, tids_.data(), tids_.size()) != 0) {
+      all_.clear();
+      tids_.clear();
+      threads_at_ = -1;
+    }
+    if (guest_session_ && seams_.set_threads(guest_session_, guest_tids_.data(), guest_tids_.size()) != 0) {
+      guest_asked_.clear();
+      guest_tids_.clear();
+      guests_changed_ = true;
+    }
+  }
+
   void sync_guest_work() {
     if (!seams_.guest_runtime) return;
     std::vector<int32_t> apps;
@@ -1189,6 +1269,9 @@ class FrameHint {
   int64_t snapshot_requested_at_ = -1;
   int64_t threads_at_ = -1;     // when they were last read
   int64_t last_report_at_ = -1;
+  bool idle_check_due_ = false;  // lift_idle_limit is to be called
+  bool parked_ = false;          // the sessions stand on one thread until its next call
+  bool limit_said_ = false;
   int64_t sparse_since_ = -1;
   int64_t initial_target_ns_ = 0;
   int64_t target_ns_ = 0;
