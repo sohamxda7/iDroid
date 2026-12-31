@@ -1,5 +1,4 @@
 #!/bin/bash
-# SPDX-License-Identifier: GPL-3.0-or-later
 # lagq.sh OUTDIR [ROUNDS]: lag.sh with the swap queue's limit changed for each page, MODES (default "0 1 2 2 1 0"), in one boot.
 # lag.sh OUTDIR [ROUNDS]: from Settings' main list open Accessibility and go back ROUNDS times (default 5).
 # Everything carries CLOCK_MONOTONIC, so gaps on the screen can be laid beside what the host, ikernel and
@@ -25,8 +24,5 @@ k=1; while [ $k -le $N ]; do for m in $M; do run-as dev.idroid.panel sh -c "echo
 dumpsys SurfaceFlinger --latency-clear "$L" >/dev/null; touch_it tap $2 $3 || { echo lost > lost; break 3; }; echo "== $1 $AT $m"; sleep 1.6; dumpsys SurfaceFlinger --latency "$L"; done; done; k=$((k+1)); done > frames; run-as dev.idroid.panel rm -f files/swaps-ahead
 now > w1; threads > t1; grep -E "pswp|pgmajfault|allocstall|pgsteal_direct" /proc/vmstat > v1; touch stop; exec 8>&-; wait
 if [ -e lost ]; then echo "INVALID: iDroid left the front"; else screencap -p after.png; dumpsys sensorservice | sed -n "/stk35f62_als: last/,/^[^\t ]/p" | grep wall= | tail -10 > lux1; fi; echo "done"'
-timeout 60 adb pull -q /data/local/tmp/idroid-probes/lag "$(cygpath -w "$O")" >/dev/null && mv "$O"/lag/* "$O/" && rmdir "$O/lag" && adb shell rm -r /data/local/tmp/idroid-probes/lag
-adb exec-out run-as dev.idroid.panel tail -c 3000000 files/gpu-host.log > "$O/gpu-host.log"
-adb exec-out run-as dev.idroid.panel tail -c 1000000 files/ikernel.log > "$O/ikernel.log"
-adb exec-out run-as dev.idroid.panel sh -c 'for p in /proc/[0-9]*; do echo "${p#/proc/} $(tr "\0" " " < $p/cmdline 2>/dev/null | cut -c1-600)"; done' > "$O/cmdlines" 2>/dev/null
-python "$(cygpath -w "$(dirname "$0")/abq.py")" "$(cygpath -w "$O")"
+[ "${FETCH:-1}" = 1 ] || exit 0
+bash "$(dirname "$0")/lagfetch.sh" "$O"

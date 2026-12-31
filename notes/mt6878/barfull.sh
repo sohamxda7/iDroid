@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # barfull.sh NAME BUILD [HOST_ARG...]: bararm.sh with every trace on and the shaders kept; the whole log and the shaders are fetched
-cd "$(dirname "$0")/.."; export ANDROID_SERIAL=192.168.29.160:33313 MSYS_NO_PATHCONV=1; N=$1; O=logs/blackbar/$N; mkdir -p $O/spv
+cd "$(dirname "$0")/.."; : "${ANDROID_SERIAL:?}"; export ANDROID_SERIAL MSYS_NO_PATHCONV=1; N=$1; O=logs/blackbar/$N; mkdir -p $O/spv
 t=$(adb shell 'dumpsys battery | grep "  temperature"' | tr -dc 0-9); echo "temperature $t"; [ "${t:-999}" -lt 415 ] || { echo "stopped: the phone is hot or gone"; exit 1; }
 adb shell "run-as dev.idroid.panel sh -c 'rm -rf files/dev/spv; mkdir -p files/dev/spv'"
 bash wsl/bararm.sh "$@" --trace-draws --trace-pipelines --env M2V_DUMP_SPIRV=/data/data/dev.idroid.panel/files/dev/spv

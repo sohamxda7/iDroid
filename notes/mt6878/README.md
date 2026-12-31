@@ -20,20 +20,58 @@ In the scripts, `$LAB` is the working folder beside the checkout (builds, logs, 
 
 | # | Hypothesis | Base | Test | Result | Verdict |
 | --- | --- | --- | --- | --- | --- |
-| 1 | r44p1 faults in `vkCreateComputePipelines` when the chained creation feedback has no stage entry | `4849c2e9` | `probes/compute_feedback.c`, 5 rounds, with and without a cache | count 0: SIGSEGV 10/10. No struct: right 10/10. Count 1: right 10/10. In iOS: 527 refused creates before, 0 after | **Fixed** (still needed on `cbbd0319`, moved there), branch `gpu-compute-stage-feedback`, proposed upstream as #5753 |
+| 1 | r44p1 faults in `vkCreateComputePipelines` when the chained creation feedback has no stage entry | `4849c2e9` | `probes/compute_feedback.c`, 5 rounds, with and without a cache | count 0: SIGSEGV 10/10. No struct: right 10/10. Count 1: right 10/10. In iOS: 527 refused creates before, 0 after | **Fixed** (still needed on `cbbd0319`, moved there), branch `gpu-compute-stage-feedback`; #5753, **merged** 2026-12-30 as `6fd99407` |
 | 2 | r44p1 returns wrong pixels for `VK_EXT_shader_tile_image` colour reads, as r49p1 does | `4849c2e9` | `probes/mali_tile_image_repro.c`, one run of 3 cases | Kept objects, no cache: right. Shared cache: wrong. Freed objects, no cache: wrong. In iOS: black blocks before, none after | **Retired**: metal2vulkan #150, in upstream since `356c5014` (#5674), turns the reads off on every Arm driver. Before that: fixed, branch `gpu-mali-r44p1-tile-image`; the GPU cost is still to measure |
 | 3 | PAuth traps in Safari's JIT memory cost over 2% of a core | `4849c2e9` | `probes/trapcost.c` gives the floor of one trap | A55: 3.8 us. A78: 1.0 us | Open: needs trap counts from Safari |
 | 4 | First use of a compute shader stalls frames | | After 1 | | Open |
 | 5 | Severe memory pressure kills several services in one pass and fps drops with it | | Baseline, jetsam lines | | Open |
-| 6 | ADPF reports get the frame threads' clock capped | `4849c2e9` | `probes/hint_cap.c`, `probes/clamp.c` during page changes, hints on and off | MediaTek's HAL holds a thread that met its target at uclamp.max 89 of 1024 and leaves it there 1.2 to 2.0 s after the last report. In Settings the busy main thread ran at 0.9 to 1.4 GHz; with `--no-frame-hint` at 2.5 GHz | **Confirmed**; fix on `adpf-idle-limit`, comparison running |
+| 6 | ADPF reports get the frame threads' clock capped | `4849c2e9` | `probes/hint_cap.c`, `probes/clamp.c` during page changes, hints on and off | MediaTek's HAL holds a thread that met its target at uclamp.max 89 of 1024 and leaves it there 1.2 to 2.0 s after the last report. In Settings the busy main thread ran at 0.9 to 1.4 GHz; with `--no-frame-hint` at 2.5 GHz | **Confirmed**; fix on `frame-hint-idle-limit` (parks the session when frames stop), see 6 in detail |
 | 7 | `libcorecrypto` traps cost a noticeable share of CPU | | Trap counts | | Open; ask the maintainer first |
-| 8 | `SwapEnd` never waits, so stale frames queue up where a picture takes longer than a refresh | `cbbd0319` | `lagq.sh`, `homeq.sh`: limits 0, 1, 2 in turns within a boot; `abq.py`, `pair.py` | Two: 38 ms less behind iOS (95%: 29 to 48), fps +4.0 (-0.3 to 8.4). One: 46 ms, +7.6 (2.4 to 12.8) | **Fixed** with 2: fork branch `swap-queue-limit`, proposed upstream as #5750 |
+| 8 | `SwapEnd` never waits, so stale frames queue up where a picture takes longer than a refresh | `cbbd0319` | `lagq.sh`, `homeq.sh`: limits 0, 1, 2 in turns within a boot; `abq.py`, `pair.py` | Two: 38 ms less behind iOS (95%: 29 to 48), fps +4.0 (-0.3 to 8.4). One: 46 ms, +7.6 (2.4 to 12.8) | **Fixed** with 2: fork branch `swap-queue-limit`; #5750, **merged** 2026-12-30 as `66d971a5` |
 | 9 | The GPU library keeps its idle memory pool, and an 8 GB phone swaps for it | `cbbd0319` | `memarm.sh`: the same steps without and with upstream's open #5634 | 1331 MB held at rest without it, 814 with it; swapped in 864 MB a run, 86 with it | Theirs to land: report numbers, no patch of ours |
 | 10 | Page tables (559 MB on the phone, 427 of them iDroid's 137 processes) can be cut | `cbbd0319` | `smaps`, `VmPTE` | Median 3.0 MB a process: iOS's shared cache is about 5 GB, touched all over | **Dead end** |
 | 11 | True Tone turns the screen orange on a phone without a colour sensor | `cbbd0319` | `tint.sh`: a white spot beside the light sensor | 4 to 5 lux: white in 40 of 40 samples. Orange seen in runs without a reading beside them; the sensor often says 0, and then the light sent to iOS has no colour | **Cause found**, see 13: at 0 lux the light sent has no colour, and the matrix turns warm. No fix written |
-| 12 | The 0.55 s before a page opens is spent on instruction-TLB misses | `e0f0716f` | `blocks.py`, `probes/codehuge.c`, a prototype | The thread is at 100% of an A78 at full clock, in iOS's own code | Open: probe and prototype next |
+| 12 | The 0.55 s before a page opens is spent on instruction-TLB misses | `e0f0716f` | `blocks.py`, `probes/codehuge.c`, a prototype | The thread is at 100% of an A78 at full clock, in iOS's own code | **Dead end** here: the kernel takes `MADV_COLLAPSE` but has no free 2 MB blocks (`codehuge` as the app, 2026-12-31: `ENOMEM` in 10 of 10, with 1.5 GB free) |
 | 13 | A change of the room's light makes iOS redraw a still screen at full rate for seconds | `cbbd0319` | `spells.py`, `busylux.py` over old logs; `light.sh`: light sent to iOS on a still page | Old logs: 76 of 465 s at rest were spent drawing at 60 a second or more, 6 to 7 ms of GPU a frame | **Confirmed**: any clear change starts 5 to 8 s of about 100 frames a second; a steady light, 1 a second. No fix written |
-| 14 | A black bar covers the top 303 rows of any scrolled list | `cbbd0319`, `e0f0716f` | `bar.sh`, `topbar.py`: the same scroll on six builds | Bar in every scrolled picture since upstream's library update (#5674), with and without fix 1; none with the GPU files of `4849c2e9` | **Upstream regression**, cause open |
+| 14 | A black bar covers the top 303 rows of any scrolled list | `cbbd0319`, `e0f0716f` | `bar.sh`, `topbar.py`: the same scroll on six builds | Bar in every scrolled picture since upstream's library update (#5674), with and without fix 1; none with the GPU files of `4849c2e9` | **Fixed upstream** by #5842 (`211b33bc`), whose cause is not the one suspected here; see 14, solved |
+| 15 | The host tells the power service only the last step of a frame, so the compositor is throttled and Home settles at 30 fps | `666fa2a1` | `tour2.sh` with `scenes/home.txt`, `swapcpu.py`, `motion.py`, four modes in one boot (`diag-both.py`) | Still 30 fps with the compositor's CPU time reported, and with the fast cores at 1.5 to 1.9 GHz; the compositor uses a sixth of a core. Pictures taken after a swipe differ only in the page dots turning into Search, which iOS animates at 30 a second. The page itself moves and settles at 60 | **Refuted**: nothing to fix. "Missed" in `tour.py` counts such animations; use `motion.py` |
+| 16 | Settings, Apps shows nothing for over 2 s after the tap | `666fa2a1` | `tour.sh` with `scenes/settings.txt` | No frame within 2 s in 16 of 17 tries, one frame in the other, whatever the hint does; the app's main thread is idle meanwhile | Open: something else is waited for |
+| 17 | Page changes in Settings miss 20 to 50% of refreshes, mostly because iOS gives its frame late | `666fa2a1` | `motion.py` over `p15-settings` | Scrolls: iOS late for 3 to 9% of refreshes. Page changes: 14 to 50%, and a few to 20 points more on the way to the screen | Open: the next one to look into |
+
+### 6 in detail: how to lift the limit (2026-12-31, v0.15.1 = `666fa2a1`)
+
+Upstream's Auto mode now runs iOS at 60 Hz here, which doubles the target (12.5 ms), so MediaTek's service limits the
+threads far more than it did at 120 Hz: Accessibility opened after 795 to 1068 ms, against 553 to 576 on the older build
+at 120 Hz and 545 to 555 with `--no-frame-hint`. The hint helps while things move, so it stays; only the limit left over
+at a pause has to go. `probes/release.c` tried every call the API has, on 20 threads (floor/limit of 1024):
+
+| Call at the pause | Floor/limit after it |
+| --- | --- |
+| Nothing; `setThreads` with the same threads; workload increase, spike or reset; target changed and back | 48/89, as before |
+| One report of 1.5, 2, 3, 4 targets | 302/417, 409/491, 614/663, 819/819 for about 2 s |
+| A new session in place of the old | 0/1024, but see below |
+| `setThreads` to one idle thread, one short report, 5 ms or more, `setThreads` back ("parking") | **0/1024** at once |
+
+- **Dead end: a new session at each pause.** The service dropped iDroid's 31-thread session after about 18 pauses
+  (`renewloop.sh`), and nothing brought the hint back until iOS was restarted. 60 renewals in a program of its own did
+  not show it (`renew_many.c`, `renew_pair.c`, `renew_threads.c`). The Settings tour `tour-s1` is invalid because of it.
+- **Dead end: one report of four targets.** Pages opened as fast as with parking, but the floor cost power: 2994 and
+  3539 mW against 2527 and 2712 while scrolling with pauses.
+- **Parking needs the wait**, because the report is oneway: with none, 26 of 60 rounds left threads limited; with 5 ms,
+  0 of 60, and both sessions still worked at the end (`park.c`). The host waits 20 ms, on a timer.
+
+Parking on the phone, off and on in turns within one boot (`l15a` is the report of four targets, `p15` is parking):
+
+| First frame after the tap, median | Off | Parking | Off (`l15a`) | Four targets |
+| --- | --- | --- | --- | --- |
+| General | 1215 ms (3) | 572 ms (4) | 1174 ms (4) | 525 ms (4) |
+| Accessibility | 910 ms (3) | 533 ms (4) | 975 ms (4) | 504 ms (4) |
+| Battery | 648 ms (3) | 557 ms (4) | 722 ms (4) | 532 ms (4) |
+
+General: 1006 to 1296 ms off, 564 to 686 with parking. Accessibility: 827 to 1221 off, 521 to 730 with parking.
+Scrolls, going back and the other scenes show no clear change. The last "off" arm of `p15` was cut: iDroid lost the focus.
+Power (`power.sh`, on battery, arms 0 1 1 0 0 1 1 0): 2930 mW off and 2908 on while scrolling with pauses, 1290 and
+1232 on a still page. Not measured: 120 Hz, other phones, long sessions.
 
 ### 2 in detail: two separate faults, and a dead end
 
@@ -254,6 +292,12 @@ Rows 0 to 229 are darkened to 3%, rows 230 to 279 to 48%, both flat. iOS means a
   at `c5cf6d2f`. Upstream's own checks were still running on both at the end of the day. The review of the final `6cf329d1` had not come yet.
 - First on the phone: `next.sh probe views pools two one` (the bar), then `next.sh tests lag back` (the queue limit, and the clean build put back). Ask first.
 - A zero-lux draft is on the fork's branch `als-dark-colour`, not tried on the phone.
+
+### 14, solved (2026-12-31)
+
+Upstream's #5842: the pictures of the layout GENERAL that a blend reads sit in the tail of descriptor set 1, which the map of used slots did not cover. A driver
+without `nullDescriptor` (this one) then read slot 0, so black. Reported on this same chip in #5808, and confirmed there on 0.14.1 with Arm's driver. Our leading
+idea below (a freed view's handle) was **wrong** for the bar. The driver's fault with freed images is real in `kept_alpha`, but nothing in iOS is known to meet it.
 
 ### 14, continued: what the evening of 2026-12-29 ruled out
 

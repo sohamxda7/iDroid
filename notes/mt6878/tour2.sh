@@ -1,0 +1,24 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# tour.sh OUTDIR SCENES ROUNDS: plays the scenes of a file in each of MODES (files/swaps-ahead, a test build's) and records when frames reached
+# the screen, with the clocks and scheduler limits of the threads in WATCH (names of iOS's processes, their main threads).
+# A scene is "NAME SECONDS touch|ios COMMAND..." (NAME "-": not measured), touch through UidTap in pixels, ios through iostap in 0..1.
+set -u; : "${ANDROID_SERIAL:?}"; export MSYS_NO_PATHCONV=1
+O=$1; F=$2; N=${3:-1}; mkdir -p "$O"; tr -d '\r' < "$F" | grep -v '^#' > "$O/scenes"
+adb shell 'rm -rf /data/local/tmp/idroid-probes/lag; mkdir -p /data/local/tmp/idroid-probes/lag'; adb push -q "$(cygpath -w "$O/scenes")" /data/local/tmp/idroid-probes/lag/scenes >/dev/null
+adb shell "N=$N; M=\"${MODES:-0 1 1 0}\"; W=\"${WATCH:-Preferences SpringBoard}\""';cd /data/local/tmp/idroid-probes/lag
+front() { dumpsys window | grep mCurrentFocus | grep -q dev.idroid.panel; }
+(cd /data/local/tmp/idroid-probes; U=$(pm list packages -U dev.idroid.panel | sed "s/.*uid://"); CLASSPATH=$PWD/uidtap.jar exec app_process / UidTap $U 2>/dev/null) |&
+exec 8>&p 9<&p
+front || { echo "INVALID: iDroid is not in front"; exit 1; }
+L=$(dumpsys SurfaceFlinger --list | grep -oE "iDroid panel#[0-9]+" | head -1); screencap -p before.png
+T=""; for w in $W; do P=$(ps -A -T -o PID,TID,CMD | awk -v n=$w "\$1==\$2 && \$3==n{print \$1}" | tail -1); [ -n "$P" ] && T="$T $P:$P" && echo "watch $w $P"; done
+B=$(ps -A -T -o PID,TID,CMD | awk "\$1==\$2 && \$3==\"backboardd\"{print \$1}" | tail -1); for t in $(dumpsys performance_hint | grep SessionTIDs | sed "s/.*TIDs://" | tr -d "[],"); do [ -d /proc/$B/task/$t ] && { T="$T $B:$t"; echo "watch compositor $B:$t"; }; done
+dumpsys battery | grep "  temperature"
+run-as dev.idroid.panel files/dev/clamp 600 $T > clamps & C=$!
+play() { while read -r n s how cmd; do [ -n "$n" ] || continue; front || { echo lost > lost; return 1; }
+ [ "$n" = - ] || dumpsys SurfaceFlinger --latency-clear "$L" >/dev/null
+ if [ "$how" = ios ]; then AT=$(run-as dev.idroid.panel sh -c "echo $cmd | files/dev/iostap files/panel.sock" </dev/null); else echo "$cmd" >&8; read -r AT <&9; [ "$AT" != refused ] && [ -n "$AT" ] || { echo lost > lost; return 1; }; fi
+ sleep $s; [ "$n" = - ] || { echo "== $n $AT $1"; dumpsys SurfaceFlinger --latency "$L" </dev/null; }; done < scenes; }
+k=1; while [ $k -le $N ]; do for m in $M; do run-as dev.idroid.panel sh -c "echo $m > files/swaps-ahead"; play $m || break 2; [ -n "${SHOT:-}" ] || screencap -p end-$k-$m.png; done; k=$((k+1)); done > frames
+run-as dev.idroid.panel rm -f files/swaps-ahead; run-as dev.idroid.panel pkill -x clamp; exec 8>&-; [ ! -e lost ] || echo "INVALID: iDroid left the front"; echo done' | tee "$O/tour.txt"
