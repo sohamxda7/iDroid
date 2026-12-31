@@ -147,6 +147,10 @@ four samples each, modes 0 2 3 3 2 0 0 2 3 3 2 0. 0 is upstream, 2 the composito
   of the samples. A fresh review found nothing. On the phone (`t17`, one boot, 39.5 °C at
   the start): it closed the session by itself, 287 and 317 checks pass, pages after 526, 578 and 573 ms (three taps each, 524 to 735).
   Test and APK green on the fork. **#6297 has `737558c1` since 2027-01-01, 00:55,** with the new text (`pr-frame-hint.md`).
+- **Second automated review of #6297 (`737558c1`): passed again,** the first point resolved, one new minor one: a thread's id that is
+  reused within two seconds by another thread of iOS's, also held down, takes over the old time. True, but it needs both at once, and a
+  service that holds the new thread down too would close the session two seconds later anyway. Not changed. If it is asked for: forget
+  the time where `add_guest()` sees a new name for an id, leave renamed ids out before the check, and test a changed name.
 - **Runs cut by a banner:** `a15-pages`, `a15b-pages` (one opening of 1339 ms in mode 2, at a load of 30 and with Android
   reporting low memory). `heavy1` recorded a still screen. `tour.sh` now waits for a banner to go and carries on.
 
