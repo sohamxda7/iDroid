@@ -1,0 +1,12 @@
+- 1.0 touch swipe 540 1900 540 1100 0.12
+- 1.4 touch swipe 540 700 540 2100 0.12
+access 1.5 touch tap 400 1710
+access-back 1.6 touch tap 105 190
+general 1.5 touch tap 400 1565
+gen-scroll 1.4 touch swipe 540 1900 540 700 0.12
+gen-back 1.6 touch tap 105 190
+battery 1.9 touch tap 400 1325
+battery-back 1.6 touch tap 105 190
+list-down 1.6 touch swipe 540 1900 540 500 0.12
+list-up 1.6 touch swipe 540 700 540 2100 0.12
+- 0.8 touch swipe 540 700 540 2100 0.12

@@ -3,10 +3,12 @@
 # tour.sh OUTDIR SCENES ROUNDS: plays the scenes of a file in each of MODES (files/swaps-ahead, a test build's) and records when frames reached
 # the screen, with the clocks and scheduler limits of the threads in WATCH (names of iOS's processes, their main threads).
 # A scene is "NAME SECONDS touch|ios COMMAND..." (NAME "-": not measured), touch through UidTap in pixels, ios through iostap in 0..1.
+# Taps are for Settings' pages alone: twice they opened Weather, which asks for the location. So a file with a tap may hold no way out of
+# Settings (a swipe up from the bottom edge), and each mode starts only where iOS shows the top of Settings' main list (onlist.sh).
 set -u; : "${ANDROID_SERIAL:?}"; export MSYS_NO_PATHCONV=1
-O=$1; F=$2; N=${3:-1}; mkdir -p "$O"; tr -d '\r' < "$F" | grep -v '^#' > "$O/scenes"
+O=$1; F=$2; N=${3:-1}; TAPS=$(grep -cE ' touch tap ' "$F"); [ "$TAPS" = 0 ] || ! grep -qE 'swipe [0-9.]+ 0\.9[5-9]' "$F" || { echo "INVALID: taps and a way Home in one file"; exit 1; }; mkdir -p "$O"; tr -d '\r' < "$F" | grep -v '^#' > "$O/scenes"
 adb shell 'rm -rf /data/local/tmp/idroid-probes/lag; mkdir -p /data/local/tmp/idroid-probes/lag'; adb push -q "$(cygpath -w "$O/scenes")" /data/local/tmp/idroid-probes/lag/scenes >/dev/null
-adb shell "N=$N; M=\"${MODES:-0 1 1 0}\"; W=\"${WATCH:-Preferences SpringBoard}\""';cd /data/local/tmp/idroid-probes/lag
+adb shell "N=$N; TAPS=$TAPS; M=\"${MODES:-0 1 1 0}\"; W=\"${WATCH:-Preferences SpringBoard}\""';cd /data/local/tmp/idroid-probes/lag
 front() { dumpsys window | grep mCurrentFocus | grep -q dev.idroid.panel; }
 (cd /data/local/tmp/idroid-probes; U=$(pm list packages -U dev.idroid.panel | sed "s/.*uid://"); CLASSPATH=$PWD/uidtap.jar exec app_process / UidTap $U 2>/dev/null) |&
 exec 8>&p 9<&p
@@ -20,5 +22,5 @@ play() { while read -r n s how cmd; do [ -n "$n" ] || continue; front || { echo 
  [ "$n" = - ] || dumpsys SurfaceFlinger --latency-clear "$L" >/dev/null
  if [ "$how" = ios ]; then AT=$(run-as dev.idroid.panel sh -c "echo $cmd | files/dev/iostap files/panel.sock" </dev/null); else echo "$cmd" >&8; read -r AT <&9; [ "$AT" != refused ] && [ -n "$AT" ] || { echo lost > lost; return 1; }; fi
  sleep $s; [ "$n" = - ] || { echo "== $n $AT $1"; dumpsys SurfaceFlinger --latency "$L" </dev/null; }; done < scenes; }
-k=1; while [ $k -le $N ]; do for m in $M; do run-as dev.idroid.panel sh -c "echo $m > files/swaps-ahead"; play $m || break 2; [ -n "${SHOT:-}" ] || screencap -p end-$k-$m.png; done; k=$((k+1)); done > frames
-run-as dev.idroid.panel rm -f files/swaps-ahead; run-as dev.idroid.panel pkill -x clamp; exec 8>&-; [ ! -e lost ] || echo "INVALID: iDroid left the front"; echo done' | tee "$O/tour.txt"
+k=1; while [ $k -le $N ]; do for m in $M; do run-as dev.idroid.panel sh -c "echo $m > files/swaps-ahead"; [ $TAPS = 0 ] || sh ../onlist.sh || { echo elsewhere > lost; break 2; }; play $m || break 2; [ -n "${SHOT:-}" ] || screencap -p end-$k-$m.png; done; k=$((k+1)); done > frames
+run-as dev.idroid.panel rm -f files/swaps-ahead; run-as dev.idroid.panel pkill -x clamp; exec 8>&-; [ ! -e lost ] || echo "INVALID: $(cat lost)"; echo done' | tee "$O/tour.txt"

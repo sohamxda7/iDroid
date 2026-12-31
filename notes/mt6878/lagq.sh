@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # lagq.sh OUTDIR [ROUNDS]: lag.sh with the swap queue's limit changed for each page, MODES (default "0 1 2 2 1 0"), in one boot.
 # lag.sh OUTDIR [ROUNDS]: from Settings' main list open Accessibility and go back ROUNDS times (default 5).
 # Everything carries CLOCK_MONOTONIC, so gaps on the screen can be laid beside what the host, ikernel and

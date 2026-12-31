@@ -73,6 +73,33 @@ Scrolls, going back and the other scenes show no clear change. The last "off" ar
 Power (`power.sh`, on battery, arms 0 1 1 0 0 1 1 0): 2930 mW off and 2908 on while scrolling with pauses, 1290 and
 1232 on a still page. Not measured: 120 Hz, other phones, long sessions.
 
+**A fresh reviewer on parking (`cd7fa47a`, fork branch `frame-hint-idle-limit`):** no deadlock, lost timer or session left
+parked. Corrected since: a frame while parked lost its boost; nothing checked that parking worked; "costs power" and "the
+next tap comes in that time" had no data behind them. The raw output behind "26 of 60" and "about 18 pauses" was not kept.
+
+**Dead end: a longer report for a frame that comes late** (`diag-late.py`, `c15-back`, with parking in both arms). Longest
+standstill on the way back: Accessibility 341 to 291 ms, General 283 to 408, Battery 308 to 216. Mostly one or two frames
+are late, and the report comes after them.
+
+**A smaller fix than parking: the apps' threads leave the session** (`diag-out.py`, `d15-pages`, one boot, two samples each,
+modes in the order 0 1 2 3 3 2 1 0). 0 is upstream, 1 parking, 2 iOS's session with the compositor's thread alone, 3 both:
+
+| Median | 0 | 1 | 2 | 3 |
+| --- | --- | --- | --- | --- |
+| Accessibility opens after | 1028 ms | 547 ms (1 of 2) | 541 ms | 564 ms |
+| General opens after | 1119 ms | 657 ms | 525 ms | 551 ms |
+| Battery opens after | 910 ms | 599 ms | 522 ms | 506 ms |
+| Busy time of the app's thread under a limit | 51 to 93% | 20 to 78% | 0 to 5% | 0 to 1% |
+| Refreshes missed, three scrolls | 2.6, 4.8, 9.5% | 1.2, 4.8, 7.1% | 0, 2.4, 3.6% | 0, 3.6, 2.4% |
+
+Parking only lifts what is left at a pause; the thread is also held down while frames come. Leaving the apps out does both,
+needs no timer, and parking on top adds nothing that shows. Going back is mixed: 53, 20, 57% missed, against 32, 43, 30%.
+
+- **What it gives up:** upstream put the apps' threads under the hint in #2618, measured on a Pixel 9 (first frame of a
+  scroll after 121 ms, not 142), and #3871 counts their work for games. So they may leave only where the service is seen
+  holding one down, and Home swipes and a heavy app have to be measured without them.
+- **Invalid: `d15-mix`.** Its scenes went Home and then tapped where Settings' icons had been. See the rules below.
+
 ### 2 in detail: two separate faults, and a dead end
 
 The driver reports `shaderTileImageCoherentReadAccelerated` = 1, so iDroid uses these reads here. Every order of BGRA8,
@@ -369,6 +396,14 @@ frame rate as Android's touches (33 and 35 fps).
 
 **Invalid:** the first series of 2026-12-29 (11:40 to 11:53), for the reasons above, and `check-1` (85 fps), whose
 screen was already moving when it was tapped.
+
+On 2026-12-31 a tour with a swipe to Home between its taps (`d15-mix`) opened Weather twice, which asked for the location
+and showed a map. Nothing was answered; iOS was restarted and the pictures deleted. `UidTap` cannot help there, as iDroid
+was in front all along. Since then `tour.sh` and `tour2.sh` refuse a scene file that has both a tap and a way Home, and
+start each mode only where `onlist.sh` finds the top of Settings' main list on the screen.
+
+The same evening a video app's banner covered the Back button in `a15-pages`: Android refused the touch and the tour ended
+as INVALID, as meant.
 
 ## Search for duplicates, 2026-12-29 16:35
 

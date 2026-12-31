@@ -1,0 +1,6 @@
+access 1.6 touch tap 400 1710
+access-back 1.6 touch tap 105 190
+general 1.6 touch tap 400 1565
+gen-back 1.6 touch tap 105 190
+battery 2.0 touch tap 400 1325
+battery-back 1.6 touch tap 105 190
