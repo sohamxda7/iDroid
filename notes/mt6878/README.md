@@ -132,7 +132,13 @@ four samples each, modes 0 2 3 3 2 0 0 2 3 3 2 0. 0 is upstream, 2 the composito
 - **Duplicates, 2026-12-31 23:55:** none. #6285 (opened 23:14, open) touches the same function for another reason, which app
   keeps the last place in a full session. The check was moved up a line, so both merge without a conflict; the two together
   were not tested. Issues it may help, all without proof: #4119, #3672, #2451, #4802.
-- **Next:** `pr-frame-hint.md` has the draft and what is open before it can be posted.
+- **The final build against upstream's** (`finalrun.sh`, `f16`, 2027-01-01, boots M P P M, six taps each): Accessibility 934 ms (673 to
+  1366) against 611 (581 to 753), General 1135 (764 to 1566, one of six without a frame) against 585 (564 to 625), Battery 804 (602 to
+  947) against 536 (511 to 563). Held down 81 to 94% against 0%. Longest pause going back 349, 333, 366 ms against 241, 241, 208.
+  Scrolls the same. Power 2.96 W against 2.65, six uneven spells: no saving claimed. **Too warm by the rule above:** 41.4, 41.7, 41.8 and
+  42.4 °C at the start of the four boots. Kept, because both builds had the same heat and Android reported no throttling; the PR says so.
+- **`tour.py` leaves pauses over 250 ms out of "missed",** which flatters the build that pauses longer. Judge going back by the longest pause.
+- **Proposed 2027-01-01 as #6297** (`2eb2c3aa`), Test and APK green on the fork, guest tests included. Its text: `pr-frame-hint.md`.
 - **Runs cut by a banner:** `a15-pages`, `a15b-pages` (one opening of 1339 ms in mode 2, at a load of 30 and with Android
   reporting low memory). `heavy1` recorded a still screen. `tour.sh` now waits for a banner to go and carries on.
 

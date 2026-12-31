@@ -5,7 +5,10 @@
 # with nobody touching it. It leaves P installed and the tracing off.
 set -u; : "${ANDROID_SERIAL:?}"; export MSYS_NO_PATHCONV=1; W=$(cd "$(dirname "$0")" && pwd); N=$1; k=0; D=()
 adb shell dumpsys battery | grep -q "powered: true" && { echo "INVALID: charging"; exit 1; }
-for b in M P P M; do k=$((k+1)); [ $b = M ] && A=U15-main || A=A15-apps; echo "== boot $k: $A"
+front() { adb shell 'dumpsys window | grep mCurrentFocus' | grep -q dev.idroid.panel; }
+# Start only once iDroid has been in front for 10 s, and go on to the next boot only while it still is: the phone is somebody's.
+i=0; until front && sleep 10 && front; do i=$((i+1)); [ $i -lt 240 ] || { echo "INVALID: iDroid was not opened"; exit 1; }; sleep 5; done; echo "started $(date +%T)"
+for b in M P P M; do k=$((k+1)); front || { echo "INVALID: iDroid left the front"; exit 1; }; [ $b = M ] && A=U15-main || A=A15-apps; echo "== boot $k: $A"
   adb install -r "$(cygpath -w "$W/../builds/$A.apk")" 2>&1 | tail -1 | grep -q Success || { echo "INVALID: not installed"; exit 1; }
   TAKE=1 bash "$W/start.sh" $N-$k 2>&1 | tail -1 | grep "Settings open" || { echo "INVALID: Settings did not open"; exit 1; }; sleep 30
   MODES="w w $b $b $b" bash "$W/tourrun2.sh" $N-$k-$b pages | grep -E "INVALID|temperature|banner"; D+=("$(cygpath -w "$W/../logs/ab/$N-$k-$b-pages")")

@@ -1,56 +1,45 @@
-# Draft: gpu/host: end iOS's hint session where the service slows its threads
+# #6297: gpu/host: end iOS's hint session where the service slows its threads
 
-Not posted. It needs the owner's yes on the final text, after the open points at the end.
+Posted 2027-01-01, with the owner's yes. The text as posted:
 
 ## What and why
 
-On MediaTek phones the power service holds the threads of a hint session down while frames finish early: it lowers their `uclamp.max`, to as low as 89 of 1024, and leaves it there for 1.2 to 2 s after the last report. Since #2618 iOS's own threads are in such a session. So when a tap opens a page, the app works the page out on a slow CPU, and nothing moves for up to a second.
+On an MT6878 phone, MediaTek's power service holds the threads of a hint session down while frames finish early: it lowers their `uclamp.max`, to as low as 89 of 1024, and leaves it there for 1.2 to 2 s after the last report. iOS's own threads have been in such a session since #2618. So when a tap opens a page, the app works that page out on a slow CPU, and nothing moves for up to a second or more.
 
-The host now looks at those threads when it reads them anyway, at most every two seconds. Once one is found under half of 1024 at reads two seconds apart, it closes iOS's session and asks for no other. The log says so once.
+The host now looks at those threads when it reads them anyway, at most every two seconds. Once one is found under half of 1024 at reads two seconds apart, it closes iOS's session, asks for no other, and says so once in the log.
 
-- No device is named. A service that holds none of iOS's threads down keeps both sessions, so what #2618, #3623 and #3871 gained elsewhere stays. By its source, the Pixels' service leaves `uclamp.max` at 1024 for such a session.
+- No device is named. A service that holds none of iOS's threads down keeps both sessions, and with them what #2618 and #3871 gained.
+- **It goes the other way from #4069 and #5971 on such a phone.** They made iOS's session work on MediaTek; this is about what the service then does with it.
 - The host's own session stays. I did not compare it.
-- **It goes against #4069 and #5971 on MediaTek,** which kept iOS's threads in that session. They made it work there; this is about what it then does.
-- **Not a longer report instead:** a report equal to the target still left a limit of 294, and four targets put a floor under every thread. Keeping only the compositor's thread in the session did as well on Settings' pages, no better on Home, and it was still held down.
-- #6285, open, picks which app keeps the last place in a full session. This change does not touch that, and the two merge without a conflict.
-- After the session is closed, a cold launch no longer sends the workload notice of #5192 to the host's session. That call had no effect on the limits here.
+- **Why not keep part of it:** with the compositor's thread alone in the session, Settings' pages opened as fast, but that thread was still held down, and Home was no better than without the session. A report of the full target still left a limit of 294, and one of four targets puts a floor under every thread.
+- After the session is closed, a cold launch no longer sends #5192's workload notice to the host's session. That notice had no effect on the limits here.
+- #6285 (open) picks which app keeps the last place in a full session. This does not touch that, and the two merge without a conflict. I have not run them together.
 
 ## Testing
 
-Infinix X6870 (MediaTek MT6878, Mali-G615 MC2, driver r44p1), Android 16, iOS 27.2.1 at 60 Hz (Auto), on `666fa2a1`. One boot, both ways in turns, by a switch in a test build; four taps or swipes each, medians.
+Infinix X6870 (MediaTek MT6878, Mali-G615 MC2, driver r44p1), Android 16, iOS 27.2.1 at 60 Hz (Auto).
+
+**This PR against `main` (`666fa2a1`)**, the v0.15.1 app with only the GPU host replaced. Four boots in the order main, PR, PR, main; after two warm-up rounds, three rounds of the same scripted taps in each, so six taps per cell. Medians, with the range in brackets:
 
 | | main | this PR |
 | --- | --- | --- |
-| Settings, Accessibility: first movement after the tap | 960 ms (718 to 1019) | 582 ms (489 to 650) |
-| Settings, General | 1001 ms (525 to 1200) | 548 ms (543 to 570) |
-| Settings, Battery | 782 ms (700 to 833) | 501 ms (469 to 563) |
-| App's thread held down, of its busy time, on these three | 75 to 94% | 0% |
-| App Library, scrolling: refreshes missed | 22.4% | 8.0% |
-| Today View: refreshes missed | 28.3% | 14.7% |
-| Going back from the three pages: refreshes missed | 41.8, 28.3, 27.8% | 35.1, 36.9, 38.7% |
+| Settings, Accessibility: first movement after the tap | 934 ms (673 to 1366) | 611 ms (581 to 753) |
+| Settings, General | 1135 ms (764 to 1566; one of six showed nothing in 1.5 s) | 585 ms (564 to 625) |
+| Settings, Battery | 804 ms (602 to 947) | 536 ms (511 to 563) |
+| the app's main thread held down, of its busy time, on these three | 81 to 94% | 0% |
+| going back from the three: longest pause | 349, 333, 366 ms | 241, 241, 208 ms |
+| battery power, scrolling with pauses (six spells of 10 s) | 2.96 W (2.53 to 3.19) | 2.65 W (2.55 to 3.46) |
 
-- Going back to a list is no better: the longest pause is shorter, but as many refreshes are missed or more.
-- Maps, dragged and zoomed by hand, four spells of 9 s each: 27.6 and 28.8 frames a second. Single spells ran from 19 to 41, so this shows no difference and cannot rule a small one out.
-- These are pages opened before. Right after iOS has started they open slowly either way (up to 1.2 s with this change).
-- `framehinttest` has new cases: which threads count, the two seconds, that the session is closed once and not asked for again, and that the host's goes on. Each fails with its part of the change taken out.
-- FINAL BUILD, to fill in from `finalrun.sh`: pages against `main`, two boots each, and power while scrolling with pauses.
+- Scrolls in Settings show no clear change, and I claim no saving in power from spells this uneven. The phone was warm in all four boots (41 to 42 °C at the start of each).
+- **Home,** from an earlier version of this change with a switch for the session, both ways in turns within one boot, four swipes each: refreshes missed while the App Library scrolls 22.4% with the session and 8.0% without, Today View 28.3% and 14.7%. No swipe got clearly worse.
+- **Maps,** same build, dragged and zoomed by hand, four spells of 9 s each: 27.6 and 28.8 frames a second. Single spells ran from 19 to 41, so this shows no difference and cannot rule a small one out.
+- `framehinttest` has new cases: which threads count, the two seconds, that the session is closed once and not asked for again, and that the host's goes on. With each of those parts taken out, a check fails. It passes on the phone (286 checks), and so does `gpuperftest`. The check that reads a limit the thread gives itself is skipped there, because an app may not set one; the runs above show the reader at work.
+- The Test workflow passes in my fork, guest tests included, and so does the APK workflow (there with one extra commit that fetches the version tags).
 
-Not tested: 120 Hz, a game at a steady rate, a long session, other phones, services other than MediaTek's.
+Not tested: 120 Hz with this version, a game at a steady rate, a long session, other phones, and services other than MediaTek's.
 
 ## AI assistance
 
 Claude Code, Claude Opus 5.6
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
-
-## Before it is posted
-
-1. **CI on the fork for `2eb2c3aa`:** `ci/frame-hint-limited-apps` (Test, hygiene) and `ci/frame-hint-apk` (APK, with a test-only commit that takes
-   upstream's version tags; its own hygiene run may fail on that commit, which is not part of the PR). `guest-build` needs a Mac, which the fork does
-   not always get: "not acquired by Runner" is no fault of the code.
-2. **`finalrun.sh f16`** on the phone, about 18 minutes, on battery and untouched: M P P M, one boot each. If the pages do not open faster in
-   both P boots, once warm, do not post.
-3. `framehinttest` and `gpuperftest` of `2eb2c3aa` on the phone (built: `wsl/h15-devtest`). Passed there for `0c62f4a2`: 286 and 317.
-4. A game at a steady rate, if there is one on the phone (`play.sh`, needs the build with the switch, `A15-diag.apk`).
-5. Search upstream again, see what became of #6285, rebase.
-6. Fill in the numbers, delete this part, show the owner the final text, and post only after a yes to it.
