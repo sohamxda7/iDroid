@@ -144,7 +144,9 @@ four samples each, modes 0 2 3 3 2 0 0 2 3 3 2 0. 0 is upstream, 2 the composito
   thread of a session the same limit. The owner first left it to the maintainer, then asked for the fix: `737558c1` on fork branch
   `ci/frame-hint-limited-apps`, one low read per thread, dropped when the thread recovers or leaves. Replaying the limits recorded in
   `f16`, `n15` and `a15-home` (three threads), both versions act at the same moment: the limits are the same on all three in 92 to 99%
-  of the samples. It goes to #6297 once CI and `quickcheck.sh` on the phone pass; until then the pull request keeps `2eb2c3aa`.
+  of the samples. A fresh review found nothing. On the phone (`t17`, one boot, 39.5 °C at
+  the start): it closed the session by itself, 287 and 317 checks pass, pages after 526, 578 and 573 ms (three taps each, 524 to 735).
+  Test and APK green on the fork. **#6297 has `737558c1` since 2027-01-01, 00:55,** with the new text (`pr-frame-hint.md`).
 - **Runs cut by a banner:** `a15-pages`, `a15b-pages` (one opening of 1339 ms in mode 2, at a load of 30 and with Android
   reporting low memory). `heavy1` recorded a still screen. `tour.sh` now waits for a banner to go and carries on.
 
