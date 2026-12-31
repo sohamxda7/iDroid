@@ -12,6 +12,7 @@ The host now looks at those threads when it reads them anyway, at most every two
 - The host's own session stays. I did not compare it.
 - **It goes against #4069 and #5971 on MediaTek,** which kept iOS's threads in that session. They made it work there; this is about what it then does.
 - **Not a longer report instead:** a report equal to the target still left a limit of 294, and four targets put a floor under every thread. Keeping only the compositor's thread in the session did as well on Settings' pages, no better on Home, and it was still held down.
+- #6285, open, picks which app keeps the last place in a full session. This change does not touch that, and the two merge without a conflict.
 - After the session is closed, a cold launch no longer sends the workload notice of #5192 to the host's session. That call had no effect on the limits here.
 
 ## Testing
@@ -32,6 +33,7 @@ Infinix X6870 (MediaTek MT6878, Mali-G615 MC2, driver r44p1), Android 16, iOS 27
 - Maps, dragged and zoomed by hand, four spells of 9 s each: 27.6 and 28.8 frames a second. Single spells ran from 19 to 41, so this shows no difference and cannot rule a small one out.
 - These are pages opened before. Right after iOS has started they open slowly either way (up to 1.2 s with this change).
 - `framehinttest` has new cases: which threads count, the two seconds, that the session is closed once and not asked for again, and that the host's goes on. Each fails with its part of the change taken out.
+- FINAL BUILD, to fill in from `finalrun.sh`: pages against `main`, two boots each, and power while scrolling with pauses.
 
 Not tested: 120 Hz, a game at a steady rate, a long session, other phones, services other than MediaTek's.
 
@@ -43,7 +45,12 @@ Claude Code, Claude Opus 5.6
 
 ## Before it is posted
 
-1. CI green on the fork for `d64776e5`: `ci/frame-hint-limited-apps` (Test, hygiene), `ci/frame-hint-apk` (APK, with a test-only commit that takes upstream's version tags). `guest-build` needs a Mac, which the fork does not always get.
-2. The final build against upstream's, once warm, and power with iOS's session closed: so far that is measured only with the test switch.
-3. A game at a steady rate, if there is one on the phone.
-4. Search upstream again for the same subject, and rebase.
+1. **CI on the fork for `2eb2c3aa`:** `ci/frame-hint-limited-apps` (Test, hygiene) and `ci/frame-hint-apk` (APK, with a test-only commit that takes
+   upstream's version tags; its own hygiene run may fail on that commit, which is not part of the PR). `guest-build` needs a Mac, which the fork does
+   not always get: "not acquired by Runner" is no fault of the code.
+2. **`finalrun.sh f16`** on the phone, about 18 minutes, on battery and untouched: M P P M, one boot each. If the pages do not open faster in
+   both P boots, once warm, do not post.
+3. `framehinttest` and `gpuperftest` of `2eb2c3aa` on the phone (built: `wsl/h15-devtest`). Passed there for `0c62f4a2`: 286 and 317.
+4. A game at a steady rate, if there is one on the phone (`play.sh`, needs the build with the switch, `A15-diag.apk`).
+5. Search upstream again, see what became of #6285, rebase.
+6. Fill in the numbers, delete this part, show the owner the final text, and post only after a yes to it.

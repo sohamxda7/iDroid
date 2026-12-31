@@ -101,7 +101,7 @@ needs no timer, and parking on top adds nothing that shows. Going back is mixed:
   scroll after 121 ms, not 142), and #3871 counts their work for games. So they may leave only where the service is seen
   holding one down, and Home swipes and a heavy app have to be measured without them.
 
-**The change that is proposed: no session of iOS's threads at all once the service holds one down** (`d64776e5`, fork branch
+**The change that is proposed: no session of iOS's threads at all once the service holds one down** (`2eb2c3aa`, fork branch
 `frame-hint-limited-apps`). A reviewer who had not seen the conclusions asked for that arm. `diag-apps.py`, `n15`, one boot,
 four samples each, modes 0 2 3 3 2 0 0 2 3 3 2 0. 0 is upstream, 2 the compositor's thread alone, 3 no session of iOS's:
 
@@ -129,6 +129,9 @@ four samples each, modes 0 2 3 3 2 0 0 2 3 3 2 0. 0 is upstream, 2 the composito
   pages still opened in 795 to 1225 ms, then in 855, 646 and 547, then 571 (`final-pages`, `final2-pages`, both cut short).
 - **Two reviews** of the code: the second could not refute it. `mut.sh`: each part taken out makes a test fail.
 - **Not measured:** 120 Hz, a game, other phones, a long session, power with no session of iOS's outside Maps.
+- **Duplicates, 2026-12-31 23:55:** none. #6285 (opened 23:14, open) touches the same function for another reason, which app
+  keeps the last place in a full session. The check was moved up a line, so both merge without a conflict; the two together
+  were not tested. Issues it may help, all without proof: #4119, #3672, #2451, #4802.
 - **Next:** `pr-frame-hint.md` has the draft and what is open before it can be posted.
 - **Runs cut by a banner:** `a15-pages`, `a15b-pages` (one opening of 1339 ms in mode 2, at a load of 30 and with Android
   reporting low memory). `heavy1` recorded a still screen. `tour.sh` now waits for a banner to go and carries on.
