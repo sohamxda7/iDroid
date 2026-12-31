@@ -139,6 +139,10 @@ four samples each, modes 0 2 3 3 2 0 0 2 3 3 2 0. 0 is upstream, 2 the composito
   42.4 °C at the start of the four boots. Kept, because both builds had the same heat and Android reported no throttling; the PR says so.
 - **`tour.py` leaves pauses over 250 ms out of "missed",** which flatters the build that pauses longer. Judge going back by the longest pause.
 - **Proposed 2027-01-01 as #6297** (`2eb2c3aa`), Test and APK green on the fork, guest tests included. Its text: `pr-frame-hint.md`.
+- **The automated review of #6297 passed it,** with one minor point, which is right: `held_down_since_` is one time for all threads, so two
+  different threads, each held down at one read only, close the session too. No difference on this phone, whose service gives every
+  thread of a session the same limit. The owner leaves it to the maintainer: no change and no reply. The fix, if it is asked for: the
+  first low read per thread, dropped when the thread recovers or leaves, and a test with the limited thread changing between reads.
 - **Runs cut by a banner:** `a15-pages`, `a15b-pages` (one opening of 1339 ms in mode 2, at a load of 30 and with Android
   reporting low memory). `heavy1` recorded a still screen. `tour.sh` now waits for a banner to go and carries on.
 
