@@ -17,9 +17,9 @@ s = s.replace(a, '''        if info.extent.width >= 128
                 Bind::Heap { .. } => "heap",
             };
             eprintln!(
-                "IMAGEDIAG {}x{} {:?} samples={:?} levels={} layers={} tiling={:?} storage={} usage={:?} flags={:?} from={from} metal={:?} mode={:?}",
-                info.extent.width, info.extent.height, info.format, info.samples, info.mip_levels, info.array_layers, info.tiling,
-                info.usage.contains(vk::ImageUsageFlags::STORAGE), info.usage, info.flags, d.usage, d.storage_mode
+                "IMAGEDIAG {}x{} {} samples={} levels={} layers={} tiling={} storage={} usage={:#x} flags={:#x} from={from} metal={:?} mode={:?}",
+                info.extent.width, info.extent.height, info.format.as_raw(), info.samples.as_raw(), info.mip_levels, info.array_layers, info.tiling.as_raw(),
+                info.usage.contains(vk::ImageUsageFlags::STORAGE), info.usage.as_raw(), info.flags.as_raw(), d.usage, d.storage_mode
             );
         }
 ''' + a)
