@@ -20,7 +20,7 @@ dumpsys battery | grep "  temperature"
 run-as dev.idroid.panel files/dev/clamp 600 $T > clamps & C=$!
 play() { while read -r n s how cmd; do [ -n "$n" ] || continue; front || { echo lost > lost; return 1; }
  [ "$n" = - ] || dumpsys SurfaceFlinger --latency-clear "$L" >/dev/null
- if [ "$how" = athome ]; then sh ../athome.sh || { sleep 1.5; sh ../athome.sh; } || { echo "not at Home after $last" > lost; return 1; }; continue; fi; last=$n
+ if [ "$how" = athome ]; then h=0; until sh ../athome.sh; do h=$((h+1)); [ $h -gt 3 ] || ! front && { echo "not at Home after $last" > lost; return 1; }; run-as dev.idroid.panel sh -c "echo swipe 0.5 0.995 0.5 0.4 0.2 | files/dev/iostap files/panel.sock" </dev/null >/dev/null; sleep 1.8; done; [ $h = 0 ] || echo "$last $h" >> homed; continue; fi; [ "$n" = - ] || last=$n
  if [ "$how" = ios ]; then AT=$(run-as dev.idroid.panel sh -c "echo $cmd | files/dev/iostap files/panel.sock" </dev/null); else echo "$cmd" >&8; read -r AT <&9; [ "$AT" != refused ] && [ -n "$AT" ] || { echo lost > lost; return 1; }; fi
  sleep $s; [ "$n" = - ] || { echo "== $n $AT $1"; dumpsys SurfaceFlinger --latency "$L" </dev/null; }; done < scenes; }
 # A banner over iDroid makes Android refuse the touch. Then, with iDroid in front and a file that cannot leave Settings: wait, scroll up, go back once.

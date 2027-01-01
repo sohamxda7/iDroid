@@ -41,6 +41,7 @@ In the scripts, `$LAB` is the working folder beside the checkout (builds, logs, 
 | 19 | The service holds the host's own threads down too, and late pictures in the App Library come from the host | `666fa2a1` | `scroll.sh` in Settings with the host's hint and with `--no-frame-hint`; `hoststep.py` | Refreshes missed in flings: 6.4 and 3.7% with the hint (warm), 8.9 and 4.7% without | **Dead end for scrolls**: the host's hint makes no difference there. The late pictures in the App Library do come from the host's side: see 21 |
 | 20 | The GPU's clock follows too late, so the first pictures of a movement are lost | `666fa2a1` | `pair.sh` with `hook-fixed.sh`: normal against Android's fixed performance mode, three rounds each, the GPU's clock traced | No difference beyond the spread in any of eight scenes. The mode held the GPU's clock only in its last round; sample by sample the misses do not follow the clock either (App Library: 7% at 895 MHz, 29% at 775, 14% at 329) | **Dead end** as far as this shows |
 | 21 | iOS's blurred screens ask for more of the GPU than a refresh has | `666fa2a1` | `gpubusy.py`, `hoststep.py`, `schedtrace.sh` with `scenes/heavyui.txt` | The compositor's GPU time per completion: 14 to 15 ms in an App Library scroll, 12 to 13 on the way there, 8 to 12 in the other scenes, of 16.7 | Open: at the limit in the App Library; being compared with the open change of row 18 |
+| 22 | The pacer forgets its extra refresh between movements, so each scroll loses pictures again until it has learned | `666fa2a1` | `pacelog.sh` (ikernel's `--log frames`), `pacedepth.py` | It keeps the one extra refresh, the most at 60 Hz, for nearly every picture of every scene. In the App Library's scroll a picture is ready 13 to 18 ms after it was sent when all is well and 25 to 44 ms in the bad stretches, past both refreshes | **Dead end.** What is late is the GPU's work |
 
 ### 6 in detail: how to lift the limit (2026-12-31, v0.15.1 = `666fa2a1`)
 
@@ -470,9 +471,12 @@ as INVALID, as meant.
 Phone at 34 to 38 °C. "Missed" is the share of refreshes without a new picture while something moves.
 
 - **Settings' main list scrolls at 56 to 58 pictures a second once warm.** The first run after a start is worse: 9.9% missed, 454 ms to the first picture.
-- **Home's pages, the App Library and Control Center do not.** Over three rounds they miss 17 to 52%, and on a first visit up to 1.3 s pass without a new picture.
-- **Two causes in the recordings.** In the App Library's scroll iOS is late for 0 to 2% of refreshes and the picture is lost after it, on the host's or the
-  GPU's side. In page changes and Control Center iOS itself is late for 24 to 42%.
+- **Home's pages do too, once warm** (`rhythm.py`): 20 to 24 pictures in a row without a gap. An earlier version of this section said they miss 27%. That was a
+  mistake of `motion.py`: after the page has come to rest iOS goes on at a steady 30 a second, and it took those for lost pictures. Its shares for the page changes of
+  Settings (row 17) may hold the same mistake and are to be looked at again with `rhythm.py`.
+- **The App Library's scroll loses 4 to 11 of some 45 pictures**, with iOS handing one over at every refresh. They are lost after iOS, by late GPU work (row 22).
+- **Control Center's opening is uneven on both sides**: iOS's own frames come late for the first 15 to 20, and more are lost after that.
+- **The first visit to a screen is the worst**: up to 1.3 s pass without a new picture.
 - **A pause that is iOS's own work:** the fling back to the top of the App Library pulls its search open; 222 to 244 ms of the 266 to 333 ms pause are SpringBoard's
   main thread at work, and the keyboard's processes start beside it. Control Center's first picture after 724 ms: 442 ms of work and 188 ms asleep in the
   kernel, which fits pages read back from swap but is not shown to be that.
