@@ -8,7 +8,7 @@
 set -u; : "${ANDROID_SERIAL:?}"; export MSYS_NO_PATHCONV=1
 O=$1; F=$2; N=${3:-1}; TAPS=$(grep -cE ' touch tap ' "$F"); [ "$TAPS" = 0 ] || ! grep -qE 'swipe [0-9.]+ 0\.9[5-9]' "$F" || { echo "INVALID: taps and a way Home in one file"; exit 1; }; mkdir -p "$O"; tr -d '\r' < "$F" | grep -v '^#' > "$O/scenes"
 adb shell 'rm -rf /data/local/tmp/idroid-probes/lag; mkdir -p /data/local/tmp/idroid-probes/lag'; adb push -q "$(cygpath -w "$O/scenes")" /data/local/tmp/idroid-probes/lag/scenes >/dev/null
-adb shell "N=$N; TAPS=$TAPS; M=\"${MODES:-0 1 1 0}\"; W=\"${WATCH:-Preferences SpringBoard}\""';cd /data/local/tmp/idroid-probes/lag
+adb shell "N=$N; TAPS=$TAPS; HOOK=${HOOK:-}; M=\"${MODES:-0 1 1 0}\"; W=\"${WATCH:-Preferences SpringBoard}\""';cd /data/local/tmp/idroid-probes/lag
 front() { dumpsys window | grep mCurrentFocus | grep -q dev.idroid.panel; }
 (cd /data/local/tmp/idroid-probes; U=$(pm list packages -U dev.idroid.panel | sed "s/.*uid://"); CLASSPATH=$PWD/uidtap.jar exec app_process / UidTap $U 2>/dev/null) |&
 exec 8>&p 9<&p
@@ -20,11 +20,12 @@ dumpsys battery | grep "  temperature"
 run-as dev.idroid.panel files/dev/clamp 600 $T > clamps & C=$!
 play() { while read -r n s how cmd; do [ -n "$n" ] || continue; front || { echo lost > lost; return 1; }
  [ "$n" = - ] || dumpsys SurfaceFlinger --latency-clear "$L" >/dev/null
+ if [ "$how" = athome ]; then sh ../athome.sh || { sleep 1.5; sh ../athome.sh; } || { echo "not at Home after $last" > lost; return 1; }; continue; fi; last=$n
  if [ "$how" = ios ]; then AT=$(run-as dev.idroid.panel sh -c "echo $cmd | files/dev/iostap files/panel.sock" </dev/null); else echo "$cmd" >&8; read -r AT <&9; [ "$AT" != refused ] && [ -n "$AT" ] || { echo lost > lost; return 1; }; fi
  sleep $s; [ "$n" = - ] || { echo "== $n $AT $1"; dumpsys SurfaceFlinger --latency "$L" </dev/null; }; done < scenes; }
 # A banner over iDroid makes Android refuse the touch. Then, with iDroid in front and a file that cannot leave Settings: wait, scroll up, go back once.
 t() { echo "$*" >&8; read -r AT <&9; [ "$AT" != refused ] && [ -n "$AT" ] && sleep 1.2; }
 recover() { [ $TAPS != 0 ] || return 1; for i in 1 2 3; do sleep 7; front || return 1; t swipe 540 700 540 2100 0.12 && t swipe 540 700 540 2100 0.12 || continue
  sh ../onlist.sh && { rm -f lost; echo x >> recovered; return 0; }; t tap 105 190 && sleep 1 && t swipe 540 700 540 2100 0.12 || continue; sh ../onlist.sh && { rm -f lost; echo x >> recovered; return 0; }; done; return 1; }
-k=1; while [ $k -le $N ]; do for m in $M; do run-as dev.idroid.panel sh -c "echo $m > files/swaps-ahead"; [ $TAPS = 0 ] || sh ../onlist.sh || { echo elsewhere > lost; break 2; }; play $m || recover || break 2; [ -n "${SHOT:-}" ] || screencap -p end-$k-$m.png; done; k=$((k+1)); done > frames
+k=1; while [ $k -le $N ]; do for m in $M; do run-as dev.idroid.panel sh -c "echo $m > files/swaps-ahead"; [ $TAPS = 0 ] || sh ../onlist.sh || { echo elsewhere > lost; break 2; }; [ -z "${HOOK:-}" ] || sh ../hook.sh $m </dev/null >> hook.txt 2>&1; play $m || recover || break 2; [ -n "${SHOT:-}" ] || screencap -p end-$k-$((j=${j:-0}+1))-$m.png; done; k=$((k+1)); done > frames
 run-as dev.idroid.panel rm -f files/swaps-ahead; run-as dev.idroid.panel pkill -x clamp; exec 8>&-; [ ! -e recovered ] || echo "arms cut by a banner: $(grep -c x recovered)"; [ ! -e lost ] || echo "INVALID: $(cat lost)"; echo done' | tee "$O/tour.txt"

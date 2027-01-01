@@ -38,7 +38,9 @@ In the scripts, `$LAB` is the working folder beside the checkout (builds, logs, 
 | 16 | Settings, Apps shows nothing for over 2 s after the tap | `666fa2a1` | `tour.sh` with `scenes/settings.txt` | No frame within 2 s in 16 of 17 tries, one frame in the other, whatever the hint does; the app's main thread is idle meanwhile | Open: something else is waited for |
 | 17 | Page changes in Settings miss 20 to 50% of refreshes, mostly because iOS gives its frame late | `666fa2a1` | `motion.py` over `p15-settings` | Scrolls: iOS late for 3 to 9% of refreshes. Page changes: 14 to 50%, and a few to 20 points more on the way to the screen | Open: the next one to look into |
 | 18 | Maps runs at about 28 frames a second while it is dragged | `666fa2a1` | `play.sh`, `heavy2` | 19 to 41 in single arms, the fast cores at 2.0 to 2.5 GHz, 5 W; some 280 draws a pass | Open: next. From the host's log of `heavy2`: 15.3 ms of the GPU's time for each of Maps' frames and roughly 7 for the compositor's, over a refresh (16.7) together; yet the GPU was busy only 56% of the time, so something on the CPU is waited for too. The GPU's clock was not recorded |
-| 19 | The service holds the host's own threads down too, and late pictures in the App Library come from the host | `666fa2a1` | `clamp`, `motion.py` | Not looked into yet | Open |
+| 19 | The service holds the host's own threads down too, and late pictures in the App Library come from the host | `666fa2a1` | `scroll.sh` in Settings with the host's hint and with `--no-frame-hint`; `hoststep.py` | Refreshes missed in flings: 6.4 and 3.7% with the hint (warm), 8.9 and 4.7% without | **Dead end for scrolls**: the host's hint makes no difference there. The late pictures in the App Library do come from the host's side: see 21 |
+| 20 | The GPU's clock follows too late, so the first pictures of a movement are lost | `666fa2a1` | `pair.sh` with `hook-fixed.sh`: normal against Android's fixed performance mode, three rounds each, the GPU's clock traced | No difference beyond the spread in any of eight scenes. The mode held the GPU's clock only in its last round; sample by sample the misses do not follow the clock either (App Library: 7% at 895 MHz, 29% at 775, 14% at 329) | **Dead end** as far as this shows |
+| 21 | iOS's blurred screens ask for more of the GPU than a refresh has | `666fa2a1` | `gpubusy.py`, `hoststep.py`, `schedtrace.sh` with `scenes/heavyui.txt` | The compositor's GPU time per completion: 14 to 15 ms in an App Library scroll, 12 to 13 on the way there, 8 to 12 in the other scenes, of 16.7 | Open: at the limit in the App Library; being compared with the open change of row 18 |
 
 ### 6 in detail: how to lift the limit (2026-12-31, v0.15.1 = `666fa2a1`)
 
@@ -462,6 +464,25 @@ start each mode only where `onlist.sh` finds the top of Settings' main list on t
 
 The same evening a video app's banner covered the Back button in `a15-pages`: Android refused the touch and the tour ended
 as INVALID, as meant.
+
+### 19 to 21 in detail: iOS's own screens (2027-01-01, v0.15.1 with the hint change)
+
+Phone at 34 to 38 °C. "Missed" is the share of refreshes without a new picture while something moves.
+
+- **Settings' main list scrolls at 56 to 58 pictures a second once warm.** The first run after a start is worse: 9.9% missed, 454 ms to the first picture.
+- **Home's pages, the App Library and Control Center do not.** Over three rounds they miss 17 to 52%, and on a first visit up to 1.3 s pass without a new picture.
+- **Two causes in the recordings.** In the App Library's scroll iOS is late for 0 to 2% of refreshes and the picture is lost after it, on the host's or the
+  GPU's side. In page changes and Control Center iOS itself is late for 24 to 42%.
+- **A pause that is iOS's own work:** the fling back to the top of the App Library pulls its search open; 222 to 244 ms of the 266 to 333 ms pause are SpringBoard's
+  main thread at work, and the keyboard's processes start beside it. Control Center's first picture after 724 ms: 442 ms of work and 188 ms asleep in the
+  kernel, which fits pages read back from swap but is not shown to be that.
+- **Memory is tight meanwhile:** `kswapd0` ran for most of several slow steps. Half of the swap is in use.
+- **Host's step from posted to drawn:** 4 to 11 ms median, 15 to 59 ms in the slow ones. Its threads run for a part of that only.
+- **Method:** a run that was cut short left Control Center open, and the next began there. `tour2.sh` now checks for Home's first page before each part
+  (`athome.sh`) and ends a run that is elsewhere. Those checks have stopped one warm-up so far.
+
+**Prior work on waking the GPU at a touch**, all upstream and closed for want of measurements, not on principle: #289 (brief low-priority GPU work at touch-down),
+#4751 (a boost at touch-down), #3510 (the same with reported work durations). Row 20 gives no reason to take it up again here.
 
 ## Search for duplicates, 2026-12-29 16:35
 
