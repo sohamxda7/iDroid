@@ -1,0 +1,9 @@
+# The App Library's scroll three times a round; no taps.
+- 1.6 ios swipe 0.5 0.995 0.5 0.4 0.2
+- 0 athome
+- 1.3 touch swipe 950 1300 150 1300 0.15
+- 1.5 touch swipe 950 1300 150 1300 0.15
+lib-scroll 1.6 touch swipe 540 1800 540 900 0.15
+- 1.5 touch swipe 150 1300 950 1300 0.15
+- 1.2 ios swipe 0.5 0.995 0.5 0.4 0.2
+- 0 athome

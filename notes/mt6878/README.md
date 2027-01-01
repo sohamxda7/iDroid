@@ -40,9 +40,10 @@ In the scripts, `$LAB` is the working folder beside the checkout (builds, logs, 
 | 18 | Maps runs at about 28 frames a second while it is dragged | `666fa2a1` | `play.sh`, `heavy2` | 19 to 41 in single arms, the fast cores at 2.0 to 2.5 GHz, 5 W; some 280 draws a pass | Open: next. From the host's log of `heavy2`: 15.3 ms of the GPU's time for each of Maps' frames and roughly 7 for the compositor's, over a refresh (16.7) together; yet the GPU was busy only 56% of the time, so something on the CPU is waited for too. The GPU's clock was not recorded |
 | 19 | The service holds the host's own threads down too, and late pictures in the App Library come from the host | `666fa2a1` | `scroll.sh` in Settings with the host's hint and with `--no-frame-hint`; `hoststep.py` | Refreshes missed in flings: 6.4 and 3.7% with the hint (warm), 8.9 and 4.7% without | **Dead end for scrolls**: the host's hint makes no difference there. The late pictures in the App Library do come from the host's side: see 21 |
 | 20 | The GPU's clock follows too late, so the first pictures of a movement are lost | `666fa2a1` | `pair.sh` with `hook-fixed.sh`: normal against Android's fixed performance mode, three rounds each, the GPU's clock traced | No difference beyond the spread in any of eight scenes. The mode held the GPU's clock only in its last round; sample by sample the misses do not follow the clock either (App Library: 7% at 895 MHz, 29% at 775, 14% at 329) | **Dead end** as far as this shows |
-| 21 | iOS's blurred screens ask for more of the GPU than a refresh has | `666fa2a1` | `gpubusy.py`, `hoststep.py`, `schedtrace.sh` with `scenes/heavyui.txt` | The compositor's GPU time per completion: 14 to 15 ms in an App Library scroll, 12 to 13 on the way there, 8 to 12 in the other scenes, of 16.7 | Open: at the limit in the App Library; being compared with the open change of row 18 |
+| 21 | iOS's blurred screens ask for more of the GPU than a refresh has | `666fa2a1` | `passes.py` with `M2V_TRACE_PASSES=1`, `gpubusy.py`, `scenes/library.txt` | App Library scroll, 37 frames of one round: 15.4 ms of GPU time a frame (median), 26.9 at 90%, 31.0 at most, in 3.3 command buffers; a refresh is 16.7 | **Confirmed** for the App Library: this is what loses its pictures. See "21 in detail" |
 | 22 | The pacer forgets its extra refresh between movements, so each scroll loses pictures again until it has learned | `666fa2a1` | `pacelog.sh` (ikernel's `--log frames`), `pacedepth.py` | It keeps the one extra refresh, the most at 60 Hz, for nearly every picture of every scene. In the App Library's scroll a picture is ready 13 to 18 ms after it was sent when all is well and 25 to 44 ms in the bad stretches, past both refreshes | **Dead end.** What is late is the GPU's work |
 | 23 | iOS's pictures lose the GPU's compression (AFBC) by the way they are made, so each blur moves more memory than it has to | `666fa2a1` | `probes/afbc.c`, `diag-images.py` | The driver (r44p1) compresses a 780x1760 picture of every format tried, as input attachment, with a list of view formats or without; with the storage usage never. Its feedback loop extension is absent. Of the pictures of 128x128 or more made in one boot and one round of `heavyui.txt`, the storage usage is on 150 (16.6 of some 230 Mpx not memoryless, 7%), 103 more are linear (28 Mpx, one and two channels of 8 bits); the rest are made as the driver compresses them | **Dead end**: too few to explain row 21. The areas are of pictures made, not of how often each is drawn |
+| 24 | The full-screen blur could use a lighter format than RGBA16Float in GPU mode | `666fa2a1` | Not tried | The blur is 4.8 of a frame's 15.4 ms (median) and works in RGBA16Float, 8 bytes a pixel, though the picture it goes into is BGRA8 | Open: what makes iOS choose the format, and whether the look stays the same |
 
 ### 6 in detail: how to lift the limit (2026-12-31, v0.15.1 = `666fa2a1`)
 
@@ -485,6 +486,23 @@ Phone at 34 to 38 °C. "Missed" is the share of refreshes without a new picture 
 - **Host's step from posted to drawn:** 4 to 11 ms median, 15 to 59 ms in the slow ones. Its threads run for a part of that only.
 - **Method:** a run that was cut short left Control Center open, and the next began there. `tour2.sh` now checks for Home's first page before each part
   (`athome.sh`) and ends a run that is elsewhere. Those checks have stopped one warm-up so far.
+
+**21 in detail: one App Library frame on the GPU.** The steps of a typical large command buffer, in order (ms; it is traced, so a little slower than usual):
+
+| Step | Size | ms |
+| --- | --- | --- |
+| clear and draw the wallpaper | 780x1760 BGRA8 | 0.9 |
+| copy it for the blur | 800x1792 RGBA16Float | 0.9 to 1.1 |
+| reduce it by 4 | 200x444 RGBA16Float | 1.5 to 2.7 |
+| blur, small | 202x446 RGBA16Float | 0.3 |
+| blur and enlarge | 800x1792 RGBA16Float | 1.1 to 1.5 |
+| draw it back | 780x1760 BGRA8 | 1.1 |
+| the glass panels' own small blurs | four passes | 1.3 |
+| glass, icons and labels | 780x1760 BGRA8, and a memoryless RGBA16Float | 3.2 to 3.6 |
+
+The small 200x444 step is dear because it reads the whole 832x1792 picture. Nothing here is iDroid's own doing: the blurs run as render passes since #2559, and the
+glass passes are trimmed since #2496. #3262 keeps QuartzCore's layers and images out of 16-bit formats, for CPU rendering only; its description does not speak of blurs.
+#3858 (closed: the gain was not shown) had a switch for Reduce Transparency among others, which iOS's own Settings offer as well.
 
 **Prior work on waking the GPU at a touch**, all upstream and closed for want of measurements, not on principle: #289 (brief low-priority GPU work at touch-down),
 #4751 (a boost at touch-down), #3510 (the same with reported work durations). Row 20 gives no reason to take it up again here.
